@@ -68,20 +68,20 @@ run_zenity_fallback() {
 
         # 1. Flatpak apps
         if command -v flatpak >/dev/null 2>&1; then
-            while IFS=$'\t' read -r name app_id origin inst size; do
+            while IFS=$'\t' read -r name app_id inst size; do
                 [[ -z "$app_id" ]] && continue
                 local dpath="$HOME/.var/app/$app_id"
                 local dnote="None"
                 if [[ -d "$dpath" ]]; then
-                    dnote="~/.var/app/$app_id"
+                    dnote="${dpath/#$HOME/\~}"
                 fi
                 rows+=("FALSE" "flatpak::${inst}::${app_id}" "$name" "Flatpak (${inst})" "${size:-?}" "$dnote")
-            done < <(flatpak list --app --columns=name,application,origin,installation,size 2>/dev/null)
+            done < <(flatpak list --app --columns=name,application,installation,size 2>/dev/null)
         fi
 
         # 2. Snap apps (skip runtime/base snaps)
         if command -v snap >/dev/null 2>&1; then
-            while read -r sname sver srev strack spub snotes; do
+            while read -r sname sver _srev _strack _spub snotes; do
                 [[ -z "$sname" || "$sname" == "Name" ]] && continue
                 case "$snotes" in
                     base|snapd) continue ;;
@@ -93,7 +93,7 @@ run_zenity_fallback() {
                 local dpath="$HOME/snap/$sname"
                 local dnote="None"
                 if [[ -d "$dpath" ]]; then
-                    dnote="~/snap/$sname"
+                    dnote="${dpath/#$HOME/\~}"
                 fi
                 rows+=("FALSE" "snap::system::${sname}" "$sname" "Snap" "v${sver}" "$dnote")
             done < <(snap list --color=never 2>/dev/null)
