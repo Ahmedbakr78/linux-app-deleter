@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 zenity xvfb shellcheck
+
+      - name: Run ShellCheck and Bash syntax checks
+        run: |
+          bash -n delete-app.sh install.sh
+          shellcheck -S warning delete-app.sh install.sh
+
+      - name: Run test suite under Xvfb
+        run: |
+          xvfb-run -a python3 -m unittest discover -s tests -v

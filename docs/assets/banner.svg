@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="Linux App &amp; Data Deleter Banner">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1a1025"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="45%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#f43f5e"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="18%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="86%" cy="76%" r="52%">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="380" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="380" rx="22" fill="url(#grid)"/>
+  <rect width="1200" height="380" rx="22" fill="url(#glow1)"/>
+  <rect width="1200" height="380" rx="22" fill="url(#glow2)"/>
+  <rect x="2" y="2" width="1196" height="376" rx="20" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="2"/>
+
+  <!-- Left App + Data Cleanup Illustration -->
+  <g transform="translate(64, 68)">
+    <rect x="0" y="0" width="212" height="244" rx="26" fill="#131c2e" stroke="url(#accent)" stroke-width="3"/>
+    <!-- Top window bar -->
+    <rect x="18" y="20" width="176" height="26" rx="8" fill="#0b1120"/>
+    <circle cx="34" cy="33" r="5" fill="#f43f5e"/>
+    <circle cx="52" cy="33" r="5" fill="#f59e0b"/>
+    <circle cx="70" cy="33" r="5" fill="#22c55e"/>
+    <rect x="116" y="28" width="66" height="10" rx="5" fill="#334155"/>
+
+    <!-- Row 1: Checked Flatpak App + 9.5 GB -->
+    <rect x="18" y="58" width="176" height="44" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <rect x="28" y="72" width="16" height="16" rx="4" fill="#38bdf8"/>
+    <path d="M31.5 80 L35 83.5 L40.5 76" fill="none" stroke="#070b14" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="52" y="69" width="74" height="9" rx="4.5" fill="#f1f5f9" fill-opacity="0.9"/>
+    <rect x="52" y="84" width="102" height="6" rx="3" fill="#64748b"/>
+    <rect x="142" y="68" width="42" height="14" rx="7" fill="#38bdf8" fill-opacity="0.22"/>
+    <text x="163" y="78" text-anchor="middle" font-family="Inter, Ubuntu, sans-serif" font-size="9.5" font-weight="700" fill="#7dd3fc">9.5 GB</text>
+
+    <!-- Row 2: Checked Snap/AppImage + Trash icon -->
+    <rect x="18" y="110" width="176" height="44" rx="10" fill="#1e293b" stroke="#f43f5e" stroke-opacity="0.45"/>
+    <rect x="28" y="124" width="16" height="16" rx="4" fill="#f43f5e"/>
+    <path d="M31.5 132 L35 135.5 L40.5 128" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="52" y="121" width="62" height="9" rx="4.5" fill="#f1f5f9" fill-opacity="0.9"/>
+    <rect x="52" y="136" width="88" height="6" rx="3" fill="#64748b"/>
+    <rect x="142" y="120" width="42" height="14" rx="7" fill="#f43f5e" fill-opacity="0.22"/>
+    <text x="163" y="130" text-anchor="middle" font-family="Inter, Ubuntu, sans-serif" font-size="9.5" font-weight="700" fill="#fda4af">420 MB</text>
+
+    <!-- Row 3: Unchecked System App -->
+    <rect x="18" y="162" width="176" height="36" rx="10" fill="#172033" fill-opacity="0.75"/>
+    <rect x="28" y="172" width="16" height="16" rx="4" fill="none" stroke="#64748b" stroke-width="1.8"/>
+    <rect x="52" y="176" width="84" height="8" rx="4" fill="#94a3b8" fill-opacity="0.7"/>
+    <rect x="144" y="174" width="40" height="12" rx="6" fill="#f59e0b" fill-opacity="0.18"/>
+    <text x="164" y="183" text-anchor="middle" font-family="Inter, Ubuntu, sans-serif" font-size="8.5" font-weight="700" fill="#fcd34d">SYS</text>
+
+    <!-- Bottom Action Pill -->
+    <rect x="92" y="208" width="102" height="24" rx="8" fill="#e11d48"/>
+    <text x="143" y="224" text-anchor="middle" font-family="Inter, Ubuntu, sans-serif" font-size="11" font-weight="700" fill="#ffffff">Delete (2)...</text>
+  </g>
+
+  <!-- Right Title & Badges -->
+  <text x="316" y="122" font-family="Inter, Ubuntu, Segoe UI, sans-serif" font-size="48" font-weight="800" fill="#f8fafc" letter-spacing="-0.8">
+    Linux App &amp; Data Deleter
+  </text>
+  <rect x="316" y="142" width="280" height="4" rx="2" fill="url(#accent)"/>
+
+  <text x="316" y="184" font-family="Inter, Ubuntu, Segoe UI, sans-serif" font-size="21" fill="#cbd5e1">
+    Single-file .sh GUI uninstaller for Flatpak, Snap, APT &amp; AppImage —
+  </text>
+  <text x="316" y="214" font-family="Inter, Ubuntu, Segoe UI, sans-serif" font-size="21" fill="#cbd5e1">
+    deep user-data discovery, checkbox multi-selector, Trash &amp; Dry-Run safety
+  </text>
+
+  <!-- Row 1 Feature Pills -->
+  <g transform="translate(316, 246)" font-family="Inter, Ubuntu, Segoe UI, sans-serif" font-size="13.5" font-weight="600">
+    <rect x="0" y="0" width="134" height="33" rx="16.5" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.55"/>
+    <text x="67" y="21" text-anchor="middle" fill="#7dd3fc">Flatpak + Data</text>
+
+    <rect x="146" y="0" width="128" height="33" rx="16.5" fill="#1e293b" stroke="#a855f7" stroke-opacity="0.55"/>
+    <text x="210" y="21" text-anchor="middle" fill="#d8b4fe">Snap Purge</text>
+
+    <rect x="286" y="0" width="136" height="33" rx="16.5" fill="#1e293b" stroke="#22c55e" stroke-opacity="0.55"/>
+    <text x="354" y="21" text-anchor="middle" fill="#86efac">APT + Autoremove</text>
+
+    <rect x="434" y="0" width="150" height="33" rx="16.5" fill="#1e293b" stroke="#f59e0b" stroke-opacity="0.55"/>
+    <text x="509" y="21" text-anchor="middle" fill="#fcd34d">AppImage + Leftover</text>
+
+    <rect x="596" y="0" width="150" height="33" rx="16.5" fill="#1e293b" stroke="#f43f5e" stroke-opacity="0.55"/>
+    <text x="671" y="21" text-anchor="middle" fill="#fda4af">Multi-Selector GUI</text>
+  </g>
+
+  <!-- Row 2 Feature Pills -->
+  <g transform="translate(316, 290)" font-family="Inter, Ubuntu, Segoe UI, sans-serif" font-size="13" font-weight="600">
+    <rect x="0" y="0" width="142" height="30" rx="15" fill="#0f172a" stroke="#475569"/>
+    <text x="71" y="19.5" text-anchor="middle" fill="#cbd5e1">GTK 3 + Zenity 4</text>
+
+    <rect x="154" y="0" width="144" height="30" rx="15" fill="#0f172a" stroke="#475569"/>
+    <text x="226" y="19.5" text-anchor="middle" fill="#cbd5e1">Always Confirms</text>
+
+    <rect x="310" y="0" width="154" height="30" rx="15" fill="#0f172a" stroke="#475569"/>
+    <text x="387" y="19.5" text-anchor="middle" fill="#cbd5e1">Trash or Permanent</text>
+
+    <rect x="476" y="0" width="140" height="30" rx="15" fill="#0f172a" stroke="#475569"/>
+    <text x="546" y="19.5" text-anchor="middle" fill="#cbd5e1">--dry-run Mode</text>
+  </g>
+</svg>
