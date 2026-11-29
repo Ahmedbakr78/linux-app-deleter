@@ -41,7 +41,7 @@ sudo apt install ./dist/linux-app-deleter_2.1.0_all.deb
 | `/usr/share/applications/io.github.ahmedbakr78.LinuxAppDeleter.desktop` | Desktop menu entry |
 | `/usr/share/icons/hicolor/{48x48,64x64,128x128,256x256,512x512}/apps/io.github.ahmedbakr78.LinuxAppDeleter.png` | Official rounded PNG icons |
 | `/usr/share/metainfo/io.github.ahmedbakr78.LinuxAppDeleter.metainfo.xml` | AppStream metadata for Software Centers |
-| `/usr/share/doc/linux-app-deleter/{README.md,copyright}` | Documentation & MIT copyright |
+| `/usr/share/doc/linux-app-deleter/{README.md,copyright}` | Documentation & AGPL-3.0 copyright |
 
 ### Remove the `.deb` Package
 ```bash

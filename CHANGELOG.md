@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [2.1.0] - 2026-11-29
 
+### Changed
+- Relicensed the repository, package metadata, and documentation under **GNU Affero General Public License v3.0 (AGPL-3.0)**.
+
 ### Added
 - **Official Rounded Application Icon Suite**:
   - Generated antialiased 4x-supersampled squircle PNG icons (`512x512`, `256x256`, `128x128`, `64x64`, `48x48`) and `docs/assets/logo-rounded.png`.

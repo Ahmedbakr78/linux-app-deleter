@@ -16,7 +16,7 @@
   <a href="https://ahmedbakr78.github.io/linux-app-deleter/"><img src="https://img.shields.io/badge/Website-GitHub%20Pages-2563eb?style=for-the-badge&logo=githubpages&logoColor=white" alt="Website"></a>
   <a href="https://github.com/Ahmedbakr78/linux-app-deleter/releases"><img src="https://img.shields.io/github/v/release/Ahmedbakr78/linux-app-deleter?style=for-the-badge&color=16a34a" alt="Latest Release"></a>
   <a href="https://github.com/Ahmedbakr78/linux-app-deleter/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ahmedbakr78/linux-app-deleter/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI Status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge" alt="MIT License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-f59e0b?style=for-the-badge" alt="AGPL-3.0 License"></a>
   <img src="https://img.shields.io/badge/Themes-Light%20%26%20Dark-0ea5e9?style=for-the-badge" alt="Light and Dark Themes">
   <img src="https://img.shields.io/badge/Install-.deb%20%7C%20curl%20%7C%20.sh-ec4899?style=for-the-badge" alt="Install Options">
   <img src="https://img.shields.io/badge/Platform-Wayland%20%26%20X11-6366f1?style=for-the-badge&logo=linux&logoColor=white" alt="Wayland and X11">
@@ -479,4 +479,4 @@ Click the **Dry Run** toggle in the HeaderBar or run `delete-app --dry-run`. Eve
 
 Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Released under the **MIT License** — see [LICENSE](LICENSE).
+Released under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).

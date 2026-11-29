@@ -3,8 +3,8 @@
   <id>io.github.ahmedbakr78.LinuxAppDeleter</id>
   <name>App &amp; Data Deleter</name>
   <summary>Uninstall Linux apps together with their user data, caches, and leftovers</summary>
-  <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
   <developer id="io.github.ahmedbakr78">
     <name>Ahmedbakr78</name>
   </developer>
