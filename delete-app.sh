@@ -352,7 +352,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango
 
 APP_VERSION = "2.0.0"
 HOME = os.path.realpath(os.path.expanduser("~"))
@@ -2500,9 +2500,9 @@ class AppDeleterWindow(Gtk.Window):
             str,               # COL_NAME_SORT
             str,               # COL_SOURCE
             str,               # COL_APP_SIZE_TEXT
-            int,               # COL_APP_SIZE_VAL
+            GObject.TYPE_INT64, # COL_APP_SIZE_VAL
             str,               # COL_DATA_SIZE_TEXT
-            int,               # COL_DATA_SIZE_VAL
+            GObject.TYPE_INT64, # COL_DATA_SIZE_VAL
             str,               # COL_DATA_PREVIEW
         )
         self.filter_model = self.store.filter_new()

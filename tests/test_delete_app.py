@@ -261,7 +261,14 @@ class SafetyAndEngineTests(unittest.TestCase):
                 win._toggle_highlighted_checks()
                 self.assertEqual(len(win.checked_keys), 0)
 
-            # Test Caches mode switching & Features dialog build
+            # Test 64-bit integer (>2 GiB) size storage & Caches mode switching
+            large_bytes = 10 * 1024 ** 3
+            it = win.store.get_iter_first()
+            if it is not None:
+                win.store.set_value(it, win.COL_APP_SIZE_VAL, large_bytes)
+                win.store.set_value(it, win.COL_DATA_SIZE_VAL, large_bytes)
+                self.assertEqual(win.store.get_value(it, win.COL_DATA_SIZE_VAL), large_bytes)
+
             win.btn_mode_caches.set_active(True)
             self.assertEqual(win.mode, win.MODE_CACHES)
             win.btn_mode_apps.set_active(True)
