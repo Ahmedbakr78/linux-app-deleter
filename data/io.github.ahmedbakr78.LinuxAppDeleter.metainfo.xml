@@ -16,9 +16,9 @@
       configuration, data, caches, and launchers.
     </p>
     <ul>
-      <li>Parallel discovery across Flatpak, Snap, APT, AppImage, and leftover app data</li>
+      <li>Parallel 5-thread discovery across Flatpak, Snap, APT, AppImage, and leftover app data</li>
       <li>Light (White) Mode and Dark Mode with persistent preferences</li>
-      <li>Multi-selector checkboxes, Cache Sweeper mode, Details Inspector, and Audit Export</li>
+      <li>Multi-selector checkboxes, Cache Sweeper mode, Details Inspector, 24 built-in features, and Audit Export</li>
       <li>Mandatory confirmation dialog with per-path checkboxes, recoverable Trash mode, and Dry-Run simulation</li>
     </ul>
   </description>
@@ -28,9 +28,14 @@
   <url type="vcs-browser">https://github.com/Ahmedbakr78/linux-app-deleter</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2.1.0" date="2026-11-29">
+      <description>
+        <p>Official rounded application icon suite (512px down to 48px), expanded architecture and installation documentation, and updated website with live diagrams.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-11-29">
       <description>
-        <p>Added Light and Dark themes, parallel discovery, 4-worker size scanning, Cache Sweeper mode, Details Inspector side panel, Cleanup Tools, In-App Features catalog, Audit Export, and native .deb packaging.</p>
+        <p>Added Light and Dark themes, parallel discovery, 4-worker 64-bit size scanning, Cache Sweeper mode, Details Inspector side panel, Cleanup Tools, In-App Features catalog, Audit Export, and native .deb packaging.</p>
       </description>
     </release>
     <release version="1.0.0" date="2026-11-28">

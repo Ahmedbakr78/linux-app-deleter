@@ -332,6 +332,8 @@ if [[ "$FORCE_ZENITY" -eq 0 ]] && command -v python3 >/dev/null 2>&1 && \
     export APP_DELETER_START_ALL="$START_ALL"
     export APP_DELETER_DRY_RUN="$DRY_RUN"
     export APP_DELETER_THEME="$THEME_OVERRIDE"
+    APP_DELETER_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    export APP_DELETER_DIR
     exec python3 - "$@" <<'PYEOF'
 import concurrent.futures
 import csv
@@ -354,7 +356,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
+APP_ID = "io.github.ahmedbakr78.LinuxAppDeleter"
 HOME = os.path.realpath(os.path.expanduser("~"))
 SETTINGS_DIR = os.path.join(HOME, ".config", "linux-app-deleter")
 SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
@@ -886,6 +889,22 @@ def make_icon_button(label: str, icon_name: str, tooltip: str = "") -> Gtk.Butto
     if tooltip:
         btn.set_tooltip_text(tooltip)
     return btn
+
+
+def resolve_app_logo_path() -> Optional[str]:
+    """Locate the rounded PNG application logo from local repo, user install, or system /usr."""
+    app_dir = os.environ.get("APP_DELETER_DIR", "")
+    candidates = [
+        os.path.join(app_dir, "data", "icons", "256x256", "apps", f"{APP_ID}.png") if app_dir else "",
+        os.path.join(app_dir, "docs", "assets", "logo-rounded.png") if app_dir else "",
+        os.path.join(HOME, ".local", "share", "icons", "hicolor", "256x256", "apps", f"{APP_ID}.png"),
+        f"/usr/share/icons/hicolor/256x256/apps/{APP_ID}.png",
+        f"/usr/share/icons/hicolor/128x128/apps/{APP_ID}.png",
+    ]
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
 
 
 class IconResolver:
@@ -2059,13 +2078,22 @@ class FeaturesDialog(Gtk.Dialog):
         content.set_spacing(10)
         content.set_border_width(14)
 
+        hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        logo_p = resolve_app_logo_path()
+        if logo_p:
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(logo_p, 48, 48, True)
+                hdr_row.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+            except Exception:
+                pass
         hdr = Gtk.Label()
         hdr.set_markup(
             f"<span size='large' weight='bold'>Complete Feature List ({len(APP_FEATURES_CATALOG)} Built-In Capabilities)</span>\n"
             f"<span size='small' alpha='75%'>Everything included free with zero external pip dependencies. Use action buttons to jump straight to any feature.</span>"
         )
         hdr.set_xalign(0.0)
-        content.pack_start(hdr, False, False, 0)
+        hdr_row.pack_start(hdr, True, True, 0)
+        content.pack_start(hdr_row, False, False, 0)
 
         self.search = Gtk.SearchEntry()
         self.search.set_placeholder_text("Filter features by keyword (e.g. cache, flatpak, trash, theme, export)...")
@@ -2257,10 +2285,19 @@ class AppDeleterWindow(Gtk.Window):
         self.hide_system = False
         self.show_inspector = bool(self.settings.get("show_inspector", True))
         self.icon_resolver = IconResolver()
-        for win_icon in ("io.github.ahmedbakr78.LinuxAppDeleter", "user-trash-full", "system-software-install"):
-            if self.icon_resolver.theme.has_icon(win_icon):
-                self.set_icon_name(win_icon)
-                break
+        logo_p = resolve_app_logo_path()
+        if logo_p:
+            try:
+                self.set_icon_from_file(logo_p)
+            except Exception:
+                pass
+        elif self.icon_resolver.theme.has_icon(APP_ID):
+            self.set_icon_name(APP_ID)
+        else:
+            for win_icon in ("user-trash-full", "system-software-install"):
+                if self.icon_resolver.theme.has_icon(win_icon):
+                    self.set_icon_name(win_icon)
+                    break
 
         self.apps: List[AppEntry] = []
         self.apps_by_key: Dict[str, AppEntry] = {}

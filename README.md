@@ -1,11 +1,15 @@
 <p align="center">
+  <img src="docs/assets/logo-rounded.png" alt="Linux App &amp; Data Deleter Rounded Logo" width="128" height="128">
+</p>
+
+<p align="center">
   <img src="docs/assets/banner.svg" alt="Linux App &amp; Data Deleter Banner" width="100%">
 </p>
 
 <h1 align="center">Linux App &amp; Data Deleter</h1>
 
 <p align="center">
-  <strong>Ultra-fast, free, zero-dependency Linux GUI uninstaller (<code>.deb</code> + single-file <code>.sh</code>) — removes Flatpak, Snap, APT, and AppImage apps with all user data, configs, caches, launchers, and leftover folders, featuring Light &amp; Dark modes, Cache Sweeper, Details Inspector, 24 built-in features, and mandatory confirmation.</strong>
+  <strong>Ultra-fast, free, zero-dependency Linux GUI uninstaller (<code>.deb</code> + single-file <code>.sh</code>) — removes Flatpak, Snap, APT, and AppImage apps together with all user data, configs, caches, launchers, and leftover folders, featuring White (Light) &amp; Dark modes, Cache Sweeper, Details Inspector, 24 built-in features, and mandatory confirmation.</strong>
 </p>
 
 <p align="center">
@@ -15,6 +19,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Themes-Light%20%26%20Dark-0ea5e9?style=for-the-badge" alt="Light and Dark Themes">
   <img src="https://img.shields.io/badge/Install-.deb%20%7C%20curl%20%7C%20.sh-ec4899?style=for-the-badge" alt="Install Options">
+  <img src="https://img.shields.io/badge/Platform-Wayland%20%26%20X11-6366f1?style=for-the-badge&logo=linux&logoColor=white" alt="Wayland and X11">
 </p>
 
 ---
@@ -22,18 +27,23 @@
 ## Table of Contents
 
 - [Overview](#overview)
-- [Install Options (Best Format Choice Explained)](#install-options-best-format-choice-explained)
-- [Complete 24-Feature List](#complete-24-feature-list)
+- [Why Linux App & Data Deleter?](#why-linux-app--data-deleter)
+- [Install Options (Native `.deb` vs. Flatpak vs. `.sh`)](#install-options-native-deb-vs-flatpak-vs-sh)
+- [Complete 24-Feature Catalog](#complete-24-feature-catalog)
 - [System Architecture & Parallel Pipeline](#system-architecture--parallel-pipeline)
 - [Multi-Source Discovery & Cache Correlation](#multi-source-discovery--cache-correlation)
-- [Home Data Correlation & Collision Avoidance](#home-data-correlation--collision-avoidance)
+- [Home Data Correlation & Collision-Avoidance Engine](#home-data-correlation--collision-avoidance-engine)
+- [Light (White) & Dark Theme Engine Pipeline](#light-white--dark-theme-engine-pipeline)
 - [Multi-Selector State Machine](#multi-selector-state-machine)
+- [Inspector Side-Panel & Running Process Flow](#inspector-side-panel--running-process-flow)
 - [Interactive Confirmation & Safe Execution Sequence](#interactive-confirmation--safe-execution-sequence)
-- [Privilege Boundary & Path Security](#privilege-boundary--path-security)
-- [4-Worker Asynchronous Disk-Size Scanner](#4-worker-asynchronous-disk-size-scanner)
-- [Trash vs. Permanent & Cache-Only Matrix](#trash-vs-permanent--cache-only-matrix)
-- [CLI Options & Keyboard Shortcuts](#cli-options--keyboard-shortcuts)
-- [Safety Guarantees & Protected Paths](#safety-guarantees--protected-paths)
+- [Privilege Boundary & Path Security Architecture](#privilege-boundary--path-security-architecture)
+- [4-Worker 64-Bit Asynchronous Disk-Size Scanner](#4-worker-64-bit-asynchronous-disk-size-scanner)
+- [Trash vs. Permanent & Cache-Only Decision Matrix](#trash-vs-permanent--cache-only-decision-matrix)
+- [Debian Package & Installation Hierarchy](#debian-package--installation-hierarchy)
+- [CLI Options, Configuration Schema & Shortcuts](#cli-options-configuration-schema--shortcuts)
+- [Audit Report Export Specifications (JSON / CSV / Markdown)](#audit-report-export-specifications-json--csv--markdown)
+- [Safety Guarantees, Protected Paths & Critical Packages](#safety-guarantees-protected-paths--critical-packages)
 - [Comparison with Other Linux Cleanup Tools](#comparison-with-other-linux-cleanup-tools)
 - [Documentation Index](#documentation-index)
 - [Troubleshooting & FAQ](#troubleshooting--faq)
@@ -43,39 +53,47 @@
 
 ## Overview
 
-**Linux App & Data Deleter** (`delete-app.sh` / `linux-app-deleter`) is a fast, native GTK 3 and Zenity 4 desktop utility designed for Ubuntu, Debian, Zorin OS, Linux Mint, and Pop!\_OS (Wayland and X11).
+**Linux App & Data Deleter** (`delete-app` / `delete-app.sh`) is an ultra-fast, native desktop application built for Ubuntu, Debian, Zorin OS, Linux Mint, and Pop!\_OS (supporting both **Wayland** and **X11** sessions). It runs either as a rich **GTK 3** application or via a **Zenity 4 `--checklist`** fallback, with **zero third-party Python `pip` dependencies**.
 
-Uninstalling software on Linux through standard package commands routinely leaves gigabytes behind:
-- Flatpak leaves `~/.var/app/<app-id>` (often multi-GB sandboxes) unless `--delete-data` is passed.
-- Snap creates compressed snapshots unless `--purge` is passed.
-- APT `remove` leaves `/etc` config files, unused dependencies, and **all** user files in `~/.config`, `~/.local/share`, `~/.cache`, and KDE `*rc` files.
-- AppImages leave `.desktop` shortcuts, sidecar `.icons`, and `~/.config` / reverse-DNS directories like `~/.config/net.imput.helium`.
+Modern Linux systems install applications from multiple independent package managers at once: **APT (`.deb`)**, **Flatpak**, **Snap**, and portable **AppImages / local bundles**. Uninstalling an app through standard tools almost always leaves behind configuration trees, caches, sandbox folders, snapshots, or orphaned desktop shortcuts.
 
-**Linux App & Data Deleter** brings all five ecosystems (**Flatpak**, **Snap**, **APT**, **AppImage/Local**, and **Leftover Data**) into one unified, zero-emoji native interface with **White (Light) Mode & Dark Mode**, an interactive **Details Inspector**, a **Cache Sweeper**, **Cleanup Tools**, an **In-App Features Hub**, and **mandatory confirmation** before anything is modified.
+**Linux App & Data Deleter** discovers all installed software and all associated user files in parallel, scans disk usage asynchronously across 4 worker threads, lets you inspect or multi-select any combination of apps or caches, and **always asks explicit confirmation** before deleting anything.
 
-> Live interactive website: **[https://ahmedbakr78.github.io/linux-app-deleter/](https://ahmedbakr78.github.io/linux-app-deleter/)**
+> Interactive project website & live simulator: **[https://ahmedbakr78.github.io/linux-app-deleter/](https://ahmedbakr78.github.io/linux-app-deleter/)**
 
 ---
 
-## Install Options (Best Format Choice Explained)
+## Why Linux App & Data Deleter?
 
-### Why Native `.deb` + `install.sh` Is Chosen Over Sandboxed Flatpak
-Because an application uninstaller must directly inspect host `dpkg-query`, `apt-get`, `snap`, `flatpak`, `/proc`, `pkexec`, and `$HOME` data folders, a native **`.deb` package** (with AppStream metadata and scalable icon) plus a **one-line user installer (`install.sh`)** runs cleanly without Flatpak `bwrap` sandbox restrictions or a ~300 MB runtime download. A Flathub-compatible Flatpak manifest is also provided in [`packaging/flatpak/`](packaging/flatpak/io.github.ahmedbakr78.LinuxAppDeleter.yml).
+| Ecosystem | Binary / Package Location | What Standard Removal Leaves Behind | How `delete-app` Solves It |
+| :--- | :--- | :--- | :--- |
+| **Flatpak** | `/var/lib/flatpak` or `~/.local/share/flatpak` | `~/.var/app/<app-id>` (often **hundreds of MB to 10+ GB**), unused runtimes, and host `~/.config` folders created with home permissions | Runs `flatpak uninstall --delete-data` (or moves `~/.var/app/<id>` to Trash first when Trash is enabled), flags host folders safely, and provides an **Unused Flatpak Runtimes** cleaner |
+| **Snap** | `/var/lib/snapd/snaps/*.snap` | Compressed backup snapshots on disk unless `--purge` is passed, plus shared configs like `~/.mozilla` | Runs `snap remove --purge --terminate` (or preserves a snapshot if you uncheck `~/snap/<pkg>`, or trashes `~/snap/<pkg>` first when Trash is active) |
+| **APT (`.deb`)** | `/usr/bin`, `/usr/share`, `/etc` | `/etc` system configs on `apt remove`, unused dependencies, and **all** user files in `~/.config`, `~/.local/share`, `~/.cache`, and KDE `*rc` files | Batches `apt-get purge -y` (+ optional `autoremove --purge`) into one `pkexec` prompt and cleans correlated user directories and `*rc` files |
+| **AppImage & Local** | `~/AppImages`, `~/Applications`, `~/.local/bin` | Orphan `.desktop` shortcuts in `~/.local/share/applications`, Gear Lever sidecar `.icons`, and reverse-DNS config dirs like `~/.config/net.imput.helium` | Removes the AppImage or dedicated `~/Applications/<App>` folder, `.desktop` launcher, sidecar icon, and correlated user data |
+| **Already Removed** | *(App uninstalled earlier)* | Orphaned `~/.var/app/<id>`, leftover `~/snap/<name>`, and broken `.desktop` launchers pointing to deleted executables | Dedicated **Leftovers** tab automatically detects and removes orphaned data and broken launchers |
 
-### Option 1: Install Native `.deb` Package (Recommended for Ubuntu / Debian / Zorin OS)
-Download `linux-app-deleter_2.0.0_all.deb` from **[GitHub Releases](https://github.com/Ahmedbakr78/linux-app-deleter/releases/latest)** and double-click it in your Software app, or install via terminal:
+---
+
+## Install Options (Native `.deb` vs. Flatpak vs. `.sh`)
+
+### Why Native `.deb` + `install.sh` Was Chosen as the Best Primary Format
+A Linux uninstaller needs unrestricted host visibility to query `dpkg-query`, `apt-get`, `snap`, `flatpak`, `/proc/<pid>`, `pkexec`, and `$HOME` configuration directories. A **native `.deb` package** (`linux-app-deleter_2.1.0_all.deb` — only ~42 KB, zero runtime overhead) integrates natively with Ubuntu/Zorin Software Center and `apt`, includes the rounded PNG icon suite and validated AppStream `.metainfo.xml`, and works without Flatpak `bwrap` sandbox barriers. For reference and downstream builders, a Flathub-compatible Flatpak manifest is also included in [`packaging/flatpak/`](packaging/flatpak/io.github.ahmedbakr78.LinuxAppDeleter.yml).
+
+### Option 1: Install Native `.deb` Package (Recommended)
+Download `linux-app-deleter_2.1.0_all.deb` from **[GitHub Releases](https://github.com/Ahmedbakr78/linux-app-deleter/releases/latest)** and double-click it in your Software app, or run:
 
 ```bash
-curl -LO https://github.com/Ahmedbakr78/linux-app-deleter/releases/download/v2.0.0/linux-app-deleter_2.0.0_all.deb
-sudo apt install ./linux-app-deleter_2.0.0_all.deb
+curl -LO https://github.com/Ahmedbakr78/linux-app-deleter/releases/download/v2.1.0/linux-app-deleter_2.1.0_all.deb
+sudo apt install ./linux-app-deleter_2.1.0_all.deb
 delete-app
 ```
 
-### Option 2: One-Line User Install (No `sudo` Needed)
+### Option 2: One-Line User Install (No `sudo` Required)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Ahmedbakr78/linux-app-deleter/main/install.sh | bash
 ```
-Installs `~/.local/bin/delete-app`, desktop launcher `~/.local/share/applications/io.github.ahmedbakr78.LinuxAppDeleter.desktop`, and scalable SVG icon. Uninstall anytime with `./install.sh --uninstall`.
+Installs `~/.local/bin/delete-app`, the 5 rounded hicolor PNG icons (`48px`–`512px`), and `~/.local/share/applications/io.github.ahmedbakr78.LinuxAppDeleter.desktop`. Remove anytime with `./install.sh --uninstall`.
 
 ### Option 3: Run Standalone Script Directly (Zero Install)
 ```bash
@@ -87,36 +105,36 @@ chmod +x delete-app.sh
 
 ---
 
-## Complete 24-Feature List
+## Complete 24-Feature Catalog
 
-All 24 features are built into the app free with zero external `pip` dependencies and can also be browsed and launched directly inside the **Features** dialog in the HeaderBar:
+All 24 features are built directly into the app—100% free, offline-capable, zero-emoji UI with native GTK symbolic icon buttons—and browseable inside the in-app **Features** window (`FeaturesDialog`):
 
-| Category | Feature | Description |
-| :--- | :--- | :--- |
-| **Discovery** | 1. **Flatpak System & User Engine** | Lists system and user Flatpaks with `~/.var/app` sandboxes and host config checks. |
-| **Discovery** | 2. **Snap Engine + Base Filter** | Separates desktop Snaps from runtime bases (`core*`, `gnome-*`, `mesa-*`) with exact `.snap` sizes. |
-| **Discovery** | 3. **APT Desktop & Manual Packages** | Batched `dpkg -S` + `dpkg-query` discovery across desktop apps and manual CLI packages (`All APT`). |
-| **Discovery** | 4. **AppImage & Portable Bundles** | Scans `~/AppImages`, `~/Applications`, `~/.local/bin`, `.desktop` launchers, and sidecar icons. |
-| **Discovery** | 5. **Leftover / Orphan Data Scanner** | Finds uninstalled `~/.var/app/*`, `~/snap/*`, and broken local `.desktop` launchers. |
-| **Cleaners** | 6. **Cache Sweeper Mode (`Caches`)** | Wipes only app cache folders (`~/.cache/*`, sandbox/snap caches) while keeping apps installed. |
-| **Cleaners** | 7. **Unused Flatpak Runtimes** | Runs `flatpak uninstall --unused` preview and cleans orphaned runtimes/SDKs after confirmation. |
-| **Cleaners** | 8. **APT Autoremove & Package Cache** | Purges orphaned APT dependencies and clears `/var/cache/apt/archives` via `pkexec`. |
-| **Selection** | 9. **Checkbox Multi-Selector** | Check multiple apps across sources with `Select All` (`Ctrl+A`), `Space` toggle, and `Clear`. |
-| **Selection** | 10. **App-Only vs. Data-Only Control** | Toggle individual app checkboxes and per-folder data checkboxes inside confirmation. |
-| **Selection** | 11. **Hide System Packages Filter** | Filter out `[system]` core OS packages cleanly while keeping them available on demand. |
-| **Safety** | 12. **Mandatory Confirmation Modal** | Always asks *"Do you want to delete ...?"* with **Cancel** focused by default. |
-| **Safety** | 13. **Recoverable Trash Mode (`gio`)** | Move user data folders and AppImages to Trash instead of permanent deletion. |
-| **Safety** | 14. **Live Dry-Run Toggle** | Toggle `--dry-run` in the HeaderBar anytime to simulate actions without disk writes. |
-| **Safety** | 15. **Protected Home Path Guard** | Blocks `~`, `~/.config`, `~/.local/share`, `~/Documents`, `~/.ssh`, and never follows symlinks. |
-| **Safety** | 16. **Running App Process Guard** | Detects active `/proc` processes for selected apps and offers clean `SIGTERM` stop first. |
-| **Speed** | 17. **Parallel Multi-Engine Scan** | Runs Flatpak, Snap, APT, AppImage, and Home scans concurrently in 5 parallel threads. |
-| **Speed** | 18. **4-Worker Async Disk Sizer** | Scans multi-GB sandboxes across 4 worker threads with batched UI updates. |
-| **UI & Workflow** | 19. **White (Light) & Dark Themes** | Instant Light and Dark theme switcher persisted in `~/.config/linux-app-deleter/settings.json`. |
-| **UI & Workflow** | 20. **Collapsible Details Inspector** | Inspect footprint breakdown, running PIDs, and open or wipe individual folders inline. |
-| **UI & Workflow** | 21. **Quick Sort Presets** | Sort instantly by Name (A-Z), Largest Data, Largest App, Checked First, or Source. |
-| **UI & Workflow** | 22. **Export Audit Report** | Save complete app and user-data disk inventory to **JSON**, **CSV**, or **Markdown**. |
-| **UI & Workflow** | 23. **Reverse-DNS & KDE `*rc` Matching** | Detects `~/.config/net.imput.*` and `~/.config/*rc` files while guarding generic `StartupWMClass`. |
-| **UI & Workflow** | 24. **Zenity Checklist Fallback** | Full `--zenity` checklist workflow for minimal desktops without PyGObject GTK 3. |
+| Category | # | Feature | Details |
+| :--- | :-: | :--- | :--- |
+| **Discovery** | 1 | **Flatpak System & User Engine** | Scans both system-wide and user Flatpaks, sandbox `~/.var/app/<id>`, and host config folders. |
+| **Discovery** | 2 | **Snap Engine + Base Filter** | Isolates desktop Snaps from runtime bases (`core*`, `gnome-*`, `mesa-*`, `bare`, `snapd`). |
+| **Discovery** | 3 | **APT Desktop & Manual Packages** | Batched `dpkg -S` + `dpkg-query` across desktop launchers and manual CLI packages (`All APT`). |
+| **Discovery** | 4 | **AppImage & Portable Bundles** | Finds `*.AppImage`, dedicated `~/Applications/<App>` folders, `.desktop` files, and sidecar icons. |
+| **Discovery** | 5 | **Leftover / Orphan Data Scanner** | Detects uninstalled `~/.var/app/*`, `~/snap/*`, and broken local `.desktop` shortcuts. |
+| **Cleaners** | 6 | **Cache Sweeper Mode (`Caches`)** | Wipes only cache folders (`~/.cache/*`, sandbox & snap caches) while keeping apps installed. |
+| **Cleaners** | 7 | **Unused Flatpak Runtimes** | Previews and cleans orphaned Flatpak runtimes/SDKs (`flatpak uninstall --unused`). |
+| **Cleaners** | 8 | **APT Autoremove & Package Cache** | Purges orphaned APT dependencies (`autoremove --purge`) and clears `/var/cache/apt/archives`. |
+| **Selection** | 9 | **Checkbox Multi-Selector** | Toggle multiple apps via `Select` checkboxes, `Select All` (`Ctrl+A`), `Space`, and `Clear`. |
+| **Selection** | 10 | **App-Only vs. Data-Only Control** | Toggle individual app checkboxes and individual folder checkboxes independently in confirmation. |
+| **Selection** | 11 | **Hide System Packages Filter** | One-click toggle to hide `[system]` OS and runtime packages from the table. |
+| **Safety** | 12 | **Mandatory Confirmation Modal** | Always asks *"Do you want to delete ...?"* with **Cancel** focused by default. |
+| **Safety** | 13 | **Recoverable Trash Mode (`gio`)** | Optional `gio trash` mode so user data folders and AppImages can be restored from Trash. |
+| **Safety** | 14 | **Live Dry-Run Toggle** | Switch Dry-Run simulation mode on/off in the HeaderBar without restarting. |
+| **Safety** | 15 | **Protected Home Path Guard** | `is_safe_user_delete_path()` blocks `~`, `.config`, `Documents`, `.ssh`, and symlink roots. |
+| **Safety** | 16 | **Running App Process Guard** | Inspects `/proc` and cgroups for live processes and offers clean `SIGTERM` stop before deletion. |
+| **Speed** | 17 | **Parallel 5-Thread Discovery** | Queries Flatpak, Snap, APT, AppImage, and Home folders concurrently (`~0.3s` scan). |
+| **Speed** | 18 | **4-Worker Async Disk Sizer** | Scans multi-GB sandboxes in 4 background threads with 64-bit (`GObject.TYPE_INT64`) columns. |
+| **UI & Workflow** | 19 | **White (Light) & Dark Themes** | Instant Light/Dark HeaderBar toggle (`--light` / `--dark`) persisted to `settings.json`. |
+| **UI & Workflow** | 20 | **Collapsible Details Inspector** | Side panel showing footprint totals, running PIDs, and per-path **Open** / **Wipe** actions. |
+| **UI & Workflow** | 21 | **Quick Sort Presets** | One-click sorting by Name (A-Z), Largest Data, Largest App, Checked First, or Source. |
+| **UI & Workflow** | 22 | **Audit Report Export** | Exports complete app & disk inventory to **JSON**, **CSV**, or **Markdown**. |
+| **UI & Workflow** | 23 | **Reverse-DNS & KDE `*rc` Matching** | Detects `~/.config/net.imput.*` and `~/.config/*rc` files while guarding generic `StartupWMClass`. |
+| **UI & Workflow** | 24 | **Zenity 4 Checklist Fallback** | Full `--zenity` checklist workflow for minimal systems without PyGObject GTK 3. |
 
 ---
 
@@ -124,14 +142,14 @@ All 24 features are built into the app free with zero external `pip` dependencie
 
 ```mermaid
 flowchart TB
-    Start["Launch delete-app.sh (--light, --dark, --all, --dry-run, --zenity)"] --> DisplayCheck{"DISPLAY or WAYLAND_DISPLAY set?"}
-    DisplayCheck -- "No" --> ErrExit["Print display error and exit 1"]
-    DisplayCheck -- "Yes" --> Backend{"--zenity == 0 and Gtk 3.0 available?"}
+    Start["Launch delete-app / delete-app.sh (--light, --dark, --all, --dry-run, --zenity)"] --> DisplayCheck{"DISPLAY or WAYLAND_DISPLAY set?"}
+    DisplayCheck -- "No" --> ErrExit["Write display error to stderr and exit 1"]
+    DisplayCheck -- "Yes" --> Backend{"--zenity == 0 and python3 + Gtk 3.0 available?"}
 
     Backend -- "No" --> ZenityUI["run_zenity_fallback (Zenity --checklist)"]
-    Backend -- "Yes" --> GTKApp["AppDeleterWindow (GTK 3 Light / Dark Theme Engine)"]
+    Backend -- "Yes" --> GTKApp["AppDeleterWindow (GTK 3 + Rounded PNG Logo + Light/Dark Engine)"]
 
-    subgraph ParallelPool ["Parallel Discovery (5 Threads)"]
+    subgraph ParallelPool ["5-Thread Parallel Discovery Pool"]
         T1["_fetch_flatpak_raw()"]
         T2["_fetch_snap_raw()"]
         T3["_fetch_apt_raw()"]
@@ -141,12 +159,12 @@ flowchart TB
 
     GTKApp --> ParallelPool
     ParallelPool --> Correlate["attach_user_data_paths() + precompute search_blob"]
-    Correlate --> Model["ListStore -> TreeModelFilter -> TreeModelSort"]
+    Correlate --> Model["Gtk.ListStore (64-bit sizes) -> TreeModelFilter -> TreeModelSort"]
     Correlate --> Sizer["4-Worker ThreadPoolExecutor (_start_background_size_scan)"]
     Sizer -->|"Batched GLib.idle_add"| Model
-    Model --> TreeView["TreeView + Collapsible Inspector + Stats Strip"]
-    TreeView --> Confirm["ConfirmDeleteDialog (Per-Item Checkboxes)"]
-    Confirm --> Executor["ProgressDialog + Privileged/User Worker"]
+    Model --> UI["TreeView + Stats Strip + Collapsible Inspector + Tools + Features Hub"]
+    UI --> Confirm["ConfirmDeleteDialog (Per-App & Per-Path Checkboxes)"]
+    Confirm --> Worker["ProgressDialog + Privileged/User Worker"]
 ```
 
 ---
@@ -155,23 +173,23 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    FP["Flatpak Engine"] --> FPCache["~/.var/app/<id> + /cache"]
+    FP["Flatpak Engine"] --> FPCache["~/.var/app/<id> + internal /cache"]
     SN["Snap Engine"] --> SNCache["~/snap/<name> + /common/.cache"]
     APT["APT Engine (dpkg -S + dpkg-query)"] --> APTCache["~/.config, ~/.local/share, ~/.cache, *rc"]
-    APP["AppImage & Local Engine"] --> APPCache["Executable/Bundle + .desktop + .icons + ~/.config"]
+    APP["AppImage & Local Engine"] --> APPCache["Executable / App Bundle + .desktop + .icons + ~/.config"]
     LEFT["Leftover Data Engine"] --> Orphan["Uninstalled ~/.var/app, ~/snap & broken .desktop"]
 
     FPCache & SNCache & APTCache & APPCache --> Modes{"Active View Mode?"}
     Orphan --> Modes
     Modes -- "Apps" --> V1["Desktop Apps"]
     Modes -- "All APT" --> V2["Manual CLI & System Packages"]
-    Modes -- "Caches" --> V3["Cache Sweeper (Apps with Cache Only)"]
+    Modes -- "Caches" --> V3["Cache Sweeper (Keep Apps Installed)"]
     Modes -- "Leftovers" --> V4["Orphan Folders & Broken Launchers"]
 ```
 
 ---
 
-## Home Data Correlation & Collision Avoidance
+## Home Data Correlation & Collision-Avoidance Engine
 
 ```mermaid
 flowchart TD
@@ -181,7 +199,7 @@ flowchart TD
 
     Meta["App Identifiers"] --> WMGuard{"StartupWMClass in GENERIC_WM_CLASSES?"}
     WMGuard -- "Yes (chromium-browser, electron)" --> SkipWM["Skip WMClass to protect ~/.config/chromium"]
-    WMGuard -- "No" --> Tokens["_normalized_tokens()"]
+    WMGuard -- "No" --> Tokens["_normalized_tokens() (strip GENERIC_TOKENS)"]
 
     Tokens --> TypeCheck{"App Source?"}
     TypeCheck -- "Flatpak" --> FPPrimary["Pre-check ~/.var/app/<id>; leave host ~/.config unchecked"]
@@ -189,8 +207,25 @@ flowchart TD
     TypeCheck -- "APT / AppImage" --> NativePrimary["Pre-check exact matches & ~/.<token> (len >= 4)"]
 
     FPPrimary & SNPrimary & NativePrimary --> Guard{"is_safe_user_delete_path()?"}
-    Guard -- "Protected or outside HOME" --> Block["Reject"]
+    Guard -- "Protected or outside HOME" --> Block["Reject path"]
     Guard -- "Safe" --> Attach["Attach DataPathItem & CachePathItem"]
+```
+
+---
+
+## Light (White) & Dark Theme Engine Pipeline
+
+```mermaid
+flowchart LR
+    Boot["App Startup"] --> CLITheme{"--light or --dark CLI flag?"}
+    CLITheme -- "Yes" --> Apply["Call _apply_theme(mode)"]
+    CLITheme -- "No" --> LoadCfg["Read ~/.config/linux-app-deleter/settings.json"]
+    LoadCfg --> Apply
+
+    Apply --> Pref["Set gtk-application-prefer-dark-theme"]
+    Apply --> SwapCSS["Remove old Gtk.CssProvider & load LIGHT_THEME_CSS or DARK_THEME_CSS"]
+    SwapCSS --> ReMarkup["Re-render Pango row markup contrast + Inspector panel"]
+    ReMarkup --> SaveCfg["Persist theme choice to settings.json"]
 ```
 
 ---
@@ -211,6 +246,21 @@ stateDiagram-v2
     ConfirmPrompt --> MultiChecked: "Cancel (checks preserved)"
     ConfirmPrompt --> Executing: "Confirm (Delete, Wipe Data, or Sweep Cache)"
     Executing --> Idle: "Refresh & prune completed items"
+```
+
+---
+
+## Inspector Side-Panel & Running Process Flow
+
+```mermaid
+flowchart TD
+    Select["Row Selected in TreeView"] --> CheckShow{"Inspector Visible?"}
+    CheckShow -- "No" --> Skip["Defer rendering until toggled on"]
+    CheckShow -- "Yes" --> Render["Render Rounded/App Icon, Sizes (App, Data, Cache, Total)"]
+    Render --> ProcScan["find_running_pids_for_apps([app]) via /proc/pid/cgroup & cmdline"]
+    ProcScan -- "Running PIDs > 0" --> ShowStop["Show 'Running: N process(es)' + Stop App (SIGTERM) button"]
+    ProcScan -- "Not running" --> Actions["Render Wipe Data Only, Sweep Cache & per-path Open Folder buttons"]
+    ShowStop --> Actions
 ```
 
 ---
@@ -261,7 +311,7 @@ sequenceDiagram
 
 ---
 
-## Privilege Boundary & Path Security
+## Privilege Boundary & Path Security Architecture
 
 ```mermaid
 flowchart LR
@@ -278,11 +328,11 @@ flowchart LR
 
 ---
 
-## 4-Worker Asynchronous Disk-Size Scanner
+## 4-Worker 64-Bit Asynchronous Disk-Size Scanner
 
 ```mermaid
 flowchart LR
-    FastStart["5-Thread Parallel Discovery (~0.3s)"] --> Render["Populate Gtk.ListStore Immediately"]
+    FastStart["5-Thread Parallel Discovery (~0.3s)"] --> Render["Populate Gtk.ListStore with GObject.TYPE_INT64 (>2 GiB safe)"]
     Render --> Pool["4-Worker ThreadPoolExecutor"]
     Pool --> Scan["compute_path_size() via os.scandir() (no symlink follow)"]
     Scan --> Batch["Batch every 12 items via GLib.idle_add(_apply_batch_size_updates)"]
@@ -291,7 +341,7 @@ flowchart LR
 
 ---
 
-## Trash vs. Permanent & Cache-Only Matrix
+## Trash vs. Permanent & Cache-Only Decision Matrix
 
 ```mermaid
 flowchart TD
@@ -305,7 +355,22 @@ flowchart TD
 
 ---
 
-## CLI Options & Keyboard Shortcuts
+## Debian Package & Installation Hierarchy
+
+```mermaid
+flowchart TB
+    Repo["linux-app-deleter Repository"] --> BuildDeb["packaging/build-deb.sh 2.1.0"]
+    BuildDeb --> DebPkg["dist/linux-app-deleter_2.1.0_all.deb"]
+    DebPkg --> Bin["/usr/bin/delete-app"]
+    DebPkg --> Desk["/usr/share/applications/io.github.ahmedbakr78.LinuxAppDeleter.desktop"]
+    DebPkg --> Icons["/usr/share/icons/hicolor/{48,64,128,256,512}/apps/...png (Rounded Logo)"]
+    DebPkg --> Meta["/usr/share/metainfo/io.github.ahmedbakr78.LinuxAppDeleter.metainfo.xml"]
+    DebPkg --> Docs["/usr/share/doc/linux-app-deleter/{README.md,copyright}"]
+```
+
+---
+
+## CLI Options, Configuration Schema & Shortcuts
 
 ### CLI Options
 
@@ -319,25 +384,44 @@ flowchart TD
 | `--zenity` | Forces lightweight `zenity --list --checklist` UI. |
 | `-h`, `--help` | Displays CLI usage summary and exits. |
 
+### Persisted Settings (`~/.config/linux-app-deleter/settings.json`)
+
+```json
+{
+  "theme": "light",
+  "show_inspector": true
+}
+```
+Protected inside `PROTECTED_REL_PATHS` so cleaning other applications never wipes your Deleter settings.
+
 ### Keyboard Shortcuts
 
 | Shortcut | Action |
 | :--- | :--- |
 | `Ctrl+F` | Focus the instant search bar |
-| `Ctrl+A` | Select all visible non-system rows |
-| `Space` | Toggle checkboxes on highlighted row(s) |
+| `Ctrl+A` | Check all visible non-system rows |
+| `Space` | Toggle checkboxes on currently highlighted row(s) |
 | `Delete` | Open confirmation dialog for checked/highlighted items |
-| `F5` / `Ctrl+R` | Rescan all packages, caches, leftovers, and disk sizes |
+| `F5` or `Ctrl+R` | Rescan all packages, caches, leftovers, and disk sizes |
 | `Esc` | Clear the active search query |
 
 ---
 
-## Safety Guarantees & Protected Paths
+## Audit Report Export Specifications (JSON / CSV / Markdown)
 
-- **Protected Home Paths (`PROTECTED_REL_PATHS`)**: Never allows deleting `~`, `Desktop`, `Documents`, `Downloads`, `Music`, `Pictures`, `Videos`, `Public`, `Templates`, `.config`, `.local`, `.local/share`, `.local/state`, `.local/bin`, `.cache`, `.var`, `.var/app`, `snap`, `AppImages`, `Applications`, `.ssh`, `.gnupg`, `.pki`, `.local/share/keyrings`, `.local/share/applications`, `.local/share/Trash`, `.config/dconf`, `.config/gtk-3.0`, `.config/gtk-4.0`, `.config/pulse`, `.config/systemd`, or `.config/linux-app-deleter`.
+Clicking **Export** in the bottom bar or **Tools** dialog writes your full installed app and user-data footprint in three formats:
+- **JSON (`*.json`)**: Array of objects with `name`, `pkg_id`, `source`, `is_system`, `app_size_bytes`, `data_size_bytes`, `cache_size_bytes`, and `data_paths`.
+- **CSV (`*.csv`)**: Spreadsheet-ready columns (`Name, Package ID, Source, System, App Bytes, Data Bytes, Cache Bytes, Data Paths`).
+- **Markdown (`*.md`)**: Formatted Markdown summary table suitable for GitHub issues, audits, or cleanup checklists.
+
+---
+
+## Safety Guarantees, Protected Paths & Critical Packages
+
+- **Protected Home Paths (`PROTECTED_REL_PATHS`)**: Explicitly forbids deleting `~`, `Desktop`, `Documents`, `Downloads`, `Music`, `Pictures`, `Videos`, `Public`, `Templates`, `.config`, `.local`, `.local/share`, `.local/state`, `.local/bin`, `.cache`, `.var`, `.var/app`, `snap`, `AppImages`, `Applications`, `.ssh`, `.gnupg`, `.pki`, `.local/share/keyrings`, `.local/share/applications`, `.local/share/Trash`, `.config/dconf`, `.config/gtk-3.0`, `.config/gtk-4.0`, `.config/pulse`, `.config/systemd`, or `.config/linux-app-deleter`.
 - **Symlink Guard**: Never recurses through symlinked roots during sizing or deletion.
-- **Generic WMClass Filter**: `GENERIC_WM_CLASSES` (`chromium-browser`, `electron`, etc.) prevents web-app launchers from claiming `~/.config/chromium`.
-- **Critical OS Warnings**: System packages (`Essential`, `Priority: required|important`, `systemd`, `gnome-shell`, `zorin-os-*`, `linux-image-*`) are tagged `[system]`, skipped by **Select All**, and display a red warning inside confirmation.
+- **Generic WMClass Filter**: `GENERIC_WM_CLASSES` (`chromium-browser`, `google-chrome`, `electron`, `firefox`, `mozilla`, etc.) prevents web-app launchers from claiming `~/.config/chromium`.
+- **Critical OS Warnings**: System packages (`Essential`, `Priority: required|important`, `systemd`, `gnome-shell`, `zorin-os-*`, `linux-image-*`) are tagged `[system]`, skipped by **Select All**, and display a prominent red warning inside confirmation.
 
 ---
 
@@ -351,32 +435,43 @@ flowchart TD
 | Multi-selector checkboxes + Search-Select All | **Yes** | No | Multi-mark | Yes | No |
 | Native `.deb` package + single `.sh` + Zenity fallback | **Yes** | System app | System app | Flatpak only | CLI only |
 | Dry-Run simulation + Recoverable Trash + Audit Export | **Yes** | No | No | Trash only | Manual |
+| 64-bit multi-GB async disk sizing + 5-thread discovery | **Yes** | Limited | Package only | Partial | Manual `du` |
 
 ---
 
 ## Documentation Index
 
-- **[Architecture Deep Dive](docs/ARCHITECTURE.md)**
-- **[Package Engines & Data Matching](docs/PACKAGE_ENGINES.md)**
-- **[Usage, Themes & Power Features Guide](docs/USAGE.md)**
-- **[Safety & Security Model](docs/SAFETY.md)**
-- **[Changelog](CHANGELOG.md)**
-- **[Contributing Guide](CONTRIBUTING.md)**
-- **[Security Policy](SECURITY.md)**
-- **[Live Website](https://ahmedbakr78.github.io/linux-app-deleter/)**
+- **[Installation & Packaging Guide](docs/INSTALLATION.md)** — `.deb` installation, local builds, `install.sh`, Flatpak manifest notes, and SHA-256 verification.
+- **[Architecture Deep Dive](docs/ARCHITECTURE.md)** — Class diagrams, parallel 5-thread discovery, 4-worker sizer, Light/Dark theme CSS, and `pkexec` batching.
+- **[Package Engines & Data Matching](docs/PACKAGE_ENGINES.md)** — Technical internals of all 5 discovery & removal engines.
+- **[Usage, Themes & Power Features Guide](docs/USAGE.md)** — Complete walkthrough of views, themes, Cache Sweeper, Inspector, Tools, and Zenity mode.
+- **[Safety & Security Model](docs/SAFETY.md)** — Threat model, `PROTECTED_REL_PATHS`, regex validation, and privilege boundaries.
+- **[Changelog](CHANGELOG.md)** — Full version history.
+- **[Contributing Guide](CONTRIBUTING.md)** — Local test setup and contribution checklist.
+- **[Security Policy](SECURITY.md)** — Security guarantees and vulnerability reporting.
+- **[Live Website](https://ahmedbakr78.github.io/linux-app-deleter/)** — Interactive GitHub Pages website with simulator and live diagrams.
 
 ---
 
 ## Troubleshooting & FAQ
 
-**1. Can I install it like a normal Ubuntu/Zorin app without running scripts from terminal every time?**
-Yes. Download `linux-app-deleter_2.0.0_all.deb` from Releases and double-click it (or run `sudo apt install ./linux-app-deleter_2.0.0_all.deb`), or run the one-line user installer `install.sh`. It adds **App & Data Deleter** directly to your desktop menu with its icon.
+**1. Can I install it like a normal Ubuntu/Zorin app without running `.sh` files manually?**
+Yes. Download `linux-app-deleter_2.1.0_all.deb` from Releases and double-click it (or run `sudo apt install ./linux-app-deleter_2.1.0_all.deb`), or run `install.sh`. It installs **App & Data Deleter** with its official rounded logo directly into your system application menu.
 
 **2. How do I switch between White (Light) Mode and Dark Mode?**
 Click the **Light** or **Dark** button in the top-right HeaderBar (or pass `--light` / `--dark`). Your choice is saved automatically.
 
 **3. How can I free space without deleting any apps?**
-Switch to the **Caches** tab in the HeaderBar, check the apps with large caches, and click **Sweep Caches...**. Only cache folders are removed; your apps and settings stay intact.
+Switch to the **Caches** tab in the HeaderBar, select the apps with large caches, and click **Sweep Caches...**. Only cache directories are removed; apps and settings stay untouched.
+
+**4. Why does it handle >2 GB and 10+ GB app sandboxes without crashing?**
+Both `COL_APP_SIZE_VAL` and `COL_DATA_SIZE_VAL` in `Gtk.ListStore` use 64-bit integers (`GObject.TYPE_INT64`), avoiding the 2 GiB signed 32-bit `gint` overflow limit in PyGObject.
+
+**5. Why am I only prompted once for my password when deleting multiple APT and Snap apps?**
+All validated `snap remove` and `apt-get purge` commands are batched into a single temporary script executed once via `pkexec`. User home files are always deleted separately as your own UID.
+
+**6. How can I preview everything safely before deleting?**
+Click the **Dry Run** toggle in the HeaderBar or run `delete-app --dry-run`. Every command and file path is logged in simulation mode without modifying anything on disk.
 
 ---
 

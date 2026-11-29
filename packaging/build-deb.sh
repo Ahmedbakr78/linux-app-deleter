@@ -5,8 +5,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${1:-2.0.0}"
+VERSION="${1:-2.1.0}"
 PKG_NAME="linux-app-deleter"
+APP_ID="io.github.ahmedbakr78.LinuxAppDeleter"
 ARCH="all"
 OUT_DIR="${ROOT_DIR}/dist"
 STAGE_DIR="$(mktemp -d)"
@@ -21,17 +22,23 @@ mkdir -p \
     "${BUILD_ROOT}/DEBIAN" \
     "${BUILD_ROOT}/usr/bin" \
     "${BUILD_ROOT}/usr/share/applications" \
-    "${BUILD_ROOT}/usr/share/icons/hicolor/scalable/apps" \
     "${BUILD_ROOT}/usr/share/metainfo" \
     "${BUILD_ROOT}/usr/share/doc/${PKG_NAME}"
 
 install -m 0755 "${ROOT_DIR}/delete-app.sh" "${BUILD_ROOT}/usr/bin/delete-app"
-install -m 0644 "${ROOT_DIR}/data/io.github.ahmedbakr78.LinuxAppDeleter.desktop" \
-    "${BUILD_ROOT}/usr/share/applications/io.github.ahmedbakr78.LinuxAppDeleter.desktop"
-install -m 0644 "${ROOT_DIR}/data/icons/io.github.ahmedbakr78.LinuxAppDeleter.svg" \
-    "${BUILD_ROOT}/usr/share/icons/hicolor/scalable/apps/io.github.ahmedbakr78.LinuxAppDeleter.svg"
-install -m 0644 "${ROOT_DIR}/data/io.github.ahmedbakr78.LinuxAppDeleter.metainfo.xml" \
-    "${BUILD_ROOT}/usr/share/metainfo/io.github.ahmedbakr78.LinuxAppDeleter.metainfo.xml"
+install -m 0644 "${ROOT_DIR}/data/${APP_ID}.desktop" \
+    "${BUILD_ROOT}/usr/share/applications/${APP_ID}.desktop"
+
+for sz in 512 256 128 64 48; do
+    icon_src="${ROOT_DIR}/data/icons/${sz}x${sz}/apps/${APP_ID}.png"
+    if [[ -f "$icon_src" ]]; then
+        mkdir -p "${BUILD_ROOT}/usr/share/icons/hicolor/${sz}x${sz}/apps"
+        install -m 0644 "$icon_src" "${BUILD_ROOT}/usr/share/icons/hicolor/${sz}x${sz}/apps/${APP_ID}.png"
+    fi
+done
+
+install -m 0644 "${ROOT_DIR}/data/${APP_ID}.metainfo.xml" \
+    "${BUILD_ROOT}/usr/share/metainfo/${APP_ID}.metainfo.xml"
 install -m 0644 "${ROOT_DIR}/README.md" "${BUILD_ROOT}/usr/share/doc/${PKG_NAME}/README.md"
 install -m 0644 "${ROOT_DIR}/LICENSE" "${BUILD_ROOT}/usr/share/doc/${PKG_NAME}/copyright"
 

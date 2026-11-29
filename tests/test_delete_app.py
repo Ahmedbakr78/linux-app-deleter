@@ -50,14 +50,20 @@ class ShellAndPackagingTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertIsNone(emoji_re.search(text), f"Emoji/symbol found in {path.name}")
 
-    def test_install_uninstall_dry_home(self):
+    def test_rounded_icons_and_install_uninstall_dry_home(self):
+        logo_docs = ROOT_DIR / "docs" / "assets" / "logo-rounded.png"
+        self.assertTrue(logo_docs.is_file())
+        for sz in (512, 256, 128, 64, 48):
+            icon_file = ROOT_DIR / "data" / "icons" / f"{sz}x{sz}" / "apps" / "io.github.ahmedbakr78.LinuxAppDeleter.png"
+            self.assertTrue(icon_file.is_file(), f"Missing icon size {sz}")
+
         with tempfile.TemporaryDirectory() as tmp_home:
             env = dict(os.environ, HOME=tmp_home)
             res_in = subprocess.run([str(INSTALL_SCRIPT)], env=env, capture_output=True, text=True)
             self.assertEqual(res_in.returncode, 0, res_in.stderr)
             bin_p = Path(tmp_home) / ".local" / "bin" / "delete-app"
             desk_p = Path(tmp_home) / ".local" / "share" / "applications" / "io.github.ahmedbakr78.LinuxAppDeleter.desktop"
-            icon_p = Path(tmp_home) / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "io.github.ahmedbakr78.LinuxAppDeleter.svg"
+            icon_p = Path(tmp_home) / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "io.github.ahmedbakr78.LinuxAppDeleter.png"
             self.assertTrue(bin_p.is_file())
             self.assertTrue(desk_p.is_file())
             self.assertTrue(icon_p.is_file())

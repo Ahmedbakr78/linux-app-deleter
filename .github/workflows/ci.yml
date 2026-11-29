@@ -28,8 +28,8 @@ jobs:
         run: |
           desktop-file-validate data/io.github.ahmedbakr78.LinuxAppDeleter.desktop
           appstreamcli validate --no-net data/io.github.ahmedbakr78.LinuxAppDeleter.metainfo.xml
-          ./packaging/build-deb.sh 2.0.0
-          dpkg-deb --info dist/linux-app-deleter_2.0.0_all.deb
+          ./packaging/build-deb.sh 2.1.0
+          dpkg-deb --info dist/linux-app-deleter_2.1.0_all.deb
 
       - name: Run test suite under Xvfb
         run: |

@@ -7,6 +7,7 @@ set -euo pipefail
 
 REPO_RAW="https://raw.githubusercontent.com/Ahmedbakr78/linux-app-deleter/main"
 APP_ID="io.github.ahmedbakr78.LinuxAppDeleter"
+ICON_SIZES=(512 256 128 64 48)
 
 SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"
 SCRIPT_DIR=""
@@ -16,11 +17,10 @@ fi
 
 BIN_DIR="${HOME}/.local/bin"
 APP_DIR="${HOME}/.local/share/applications"
-ICON_DIR="${HOME}/.local/share/icons/hicolor/scalable/apps"
+ICON_THEME_BASE="${HOME}/.local/share/icons/hicolor"
 BIN_PATH="${BIN_DIR}/delete-app"
 DESKTOP_PATH="${APP_DIR}/${APP_ID}.desktop"
 LEGACY_DESKTOP_PATH="${APP_DIR}/app-deleter.desktop"
-ICON_PATH="${ICON_DIR}/${APP_ID}.svg"
 
 usage() {
     cat <<'EOF'
@@ -29,8 +29,8 @@ Usage: install.sh [OPTIONS]
 Install or uninstall Linux App & Data Deleter for the current user.
 
 Options:
-  --install     Install to ~/.local/bin/delete-app with desktop icon & launcher (default)
-  --uninstall   Remove installed binary, icon, and desktop menu entry
+  --install     Install to ~/.local/bin/delete-app with rounded icons & desktop entry (default)
+  --uninstall   Remove installed binary, icons, and desktop menu entry
   -h, --help    Show this help message and exit
 EOF
 }
@@ -57,12 +57,15 @@ for arg in "$@"; do
 done
 
 if [[ "$ACTION" == "uninstall" ]]; then
-    rm -f "$BIN_PATH" "$DESKTOP_PATH" "$LEGACY_DESKTOP_PATH" "$ICON_PATH"
+    rm -f "$BIN_PATH" "$DESKTOP_PATH" "$LEGACY_DESKTOP_PATH" "${ICON_THEME_BASE}/scalable/apps/${APP_ID}.svg"
+    for sz in "${ICON_SIZES[@]}"; do
+        rm -f "${ICON_THEME_BASE}/${sz}x${sz}/apps/${APP_ID}.png"
+    done
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-        gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+        gtk-update-icon-cache -f -t "$ICON_THEME_BASE" >/dev/null 2>&1 || true
     fi
     echo "Uninstalled Linux App & Data Deleter from ${BIN_PATH} and ${DESKTOP_PATH}."
     exit 0
@@ -76,33 +79,53 @@ cleanup() {
 }
 trap cleanup EXIT
 
-SRC_SCRIPT="${SCRIPT_DIR:+${SCRIPT_DIR}/delete-app.sh}"
-SRC_ICON="${SCRIPT_DIR:+${SCRIPT_DIR}/data/icons/${APP_ID}.svg}"
+download_file() {
+    local url="$1"
+    local dest="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o "$dest"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$dest" "$url"
+    else
+        return 1
+    fi
+}
 
+SRC_SCRIPT="${SCRIPT_DIR:+${SCRIPT_DIR}/delete-app.sh}"
+LOCAL_MODE=1
 if [[ -z "$SRC_SCRIPT" || ! -f "$SRC_SCRIPT" ]]; then
+    LOCAL_MODE=0
     TMP_DL="$(mktemp -d)"
     SRC_SCRIPT="${TMP_DL}/delete-app.sh"
-    SRC_ICON="${TMP_DL}/${APP_ID}.svg"
     echo "Downloading Linux App & Data Deleter from GitHub..."
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "${REPO_RAW}/delete-app.sh" -o "$SRC_SCRIPT"
-        curl -fsSL "${REPO_RAW}/data/icons/${APP_ID}.svg" -o "$SRC_ICON" || true
-    elif command -v wget >/dev/null 2>&1; then
-        wget -qO "$SRC_SCRIPT" "${REPO_RAW}/delete-app.sh"
-        wget -qO "$SRC_ICON" "${REPO_RAW}/data/icons/${APP_ID}.svg" || true
-    else
-        echo "Error: Neither local files nor curl/wget were found." >&2
+    if ! download_file "${REPO_RAW}/delete-app.sh" "$SRC_SCRIPT"; then
+        echo "Error: Could not download delete-app.sh (curl or wget required)." >&2
         exit 1
     fi
 fi
 
-mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
+mkdir -p "$BIN_DIR" "$APP_DIR"
 install -m 0755 "$SRC_SCRIPT" "$BIN_PATH"
 
+INSTALLED_ICONS=0
+for sz in "${ICON_SIZES[@]}"; do
+    dest_dir="${ICON_THEME_BASE}/${sz}x${sz}/apps"
+    dest_icon="${dest_dir}/${APP_ID}.png"
+    mkdir -p "$dest_dir"
+    if [[ "$LOCAL_MODE" -eq 1 && -f "${SCRIPT_DIR}/data/icons/${sz}x${sz}/apps/${APP_ID}.png" ]]; then
+        install -m 0644 "${SCRIPT_DIR}/data/icons/${sz}x${sz}/apps/${APP_ID}.png" "$dest_icon"
+        INSTALLED_ICONS=$((INSTALLED_ICONS + 1))
+    elif [[ "$LOCAL_MODE" -eq 0 ]]; then
+        if download_file "${REPO_RAW}/data/icons/${sz}x${sz}/apps/${APP_ID}.png" "$dest_icon" 2>/dev/null; then
+            chmod 0644 "$dest_icon"
+            INSTALLED_ICONS=$((INSTALLED_ICONS + 1))
+        fi
+    fi
+done
+
 ICON_REF="user-trash-full"
-if [[ -n "$SRC_ICON" && -f "$SRC_ICON" ]]; then
-    install -m 0644 "$SRC_ICON" "$ICON_PATH"
-    ICON_REF="$ICON_PATH"
+if [[ "$INSTALLED_ICONS" -gt 0 ]]; then
+    ICON_REF="$APP_ID"
 fi
 
 rm -f "$LEGACY_DESKTOP_PATH"
@@ -127,11 +150,11 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-    gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+    gtk-update-icon-cache -f -t "$ICON_THEME_BASE" >/dev/null 2>&1 || true
 fi
 
 echo "Installed executable: ${BIN_PATH}"
-echo "Installed icon:       ${ICON_PATH}"
+echo "Installed icons:      ${INSTALLED_ICONS} rounded PNG size(s) under ${ICON_THEME_BASE}"
 echo "Installed menu entry: ${DESKTOP_PATH}"
 if [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
     echo "Note: Add ${BIN_DIR} to your PATH to run 'delete-app' directly from any terminal."
