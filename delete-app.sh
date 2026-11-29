@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GUI App & Data Deleter for Linux desktops (Zorin OS / Ubuntu / GNOME GTK3 with Zenity fallback).
-# Discovers installed apps (Flatpak, Snap, APT, AppImage/Local) and their user data/config/cache,
-# plus leftover app data, and ALWAYS asks for explicit confirmation before deleting anything.
+# Discovers installed apps (Flatpak, Snap, APT, AppImage/Local), user data/config/cache,
+# and leftover app data, and ALWAYS asks for explicit confirmation before deleting anything.
 
 set -u
 
@@ -9,12 +9,15 @@ usage() {
     cat <<'EOF'
 Usage: delete-app.sh [OPTIONS]
 
-Launch a GUI to inspect and delete applications along with their user data,
-configuration, and cache directories. Always asks for confirmation first.
+Launch a fast GUI to inspect, multi-select, and delete applications along with
+their user data, configuration, cache, and leftover directories.
+Always asks for confirmation before making changes.
 
 Options:
   --all       Start in "All APT" view instead of "Apps" view
-  --zenity    Use the lightweight Zenity dialog interface instead of GTK3
+  --light     Start in Light (White) theme
+  --dark      Start in Dark theme
+  --zenity    Use the lightweight Zenity checklist dialog instead of GTK3
   --dry-run   Simulate deletion and show what would be removed without changing anything
   -h, --help  Show this help message and exit
 EOF
@@ -23,11 +26,18 @@ EOF
 START_ALL=0
 FORCE_ZENITY=0
 DRY_RUN=0
+THEME_OVERRIDE=""
 
 for arg in "$@"; do
     case "$arg" in
         --all)
             START_ALL=1
+            ;;
+        --light)
+            THEME_OVERRIDE="light"
+            ;;
+        --dark)
+            THEME_OVERRIDE="dark"
             ;;
         --zenity)
             FORCE_ZENITY=1
@@ -60,7 +70,7 @@ run_zenity_fallback() {
 
     local dry_banner=""
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        dry_banner="[DRY RUN — nothing will be deleted]\n"
+        dry_banner="[DRY RUN - nothing will be deleted]\n"
     fi
 
     while true; do
@@ -185,21 +195,21 @@ run_zenity_fallback() {
             local target="${rest#*::}"
             case "$kind" in
                 flatpak)
-                    summary="${summary}  • Flatpak: ${target} (${inst})\n"
+                    summary="${summary}  - Flatpak: ${target} (${inst})\n"
                     flatpak_targets+=("${inst}::${target}")
                     if [[ -d "$HOME/.var/app/$target" ]]; then
                         user_paths+=("$HOME/.var/app/$target")
                     fi
                     ;;
                 snap)
-                    summary="${summary}  • Snap: ${target}\n"
+                    summary="${summary}  - Snap: ${target}\n"
                     root_cmds+=("snap:${target}")
                     if [[ -d "$HOME/snap/$target" ]]; then
                         user_paths+=("$HOME/snap/$target")
                     fi
                     ;;
                 appimage)
-                    summary="${summary}  • AppImage: ${target/#$HOME/\~}\n"
+                    summary="${summary}  - AppImage: ${target/#$HOME/\~}\n"
                     app_paths+=("$target")
                     if [[ -d "$HOME/.local/share/applications" ]]; then
                         while IFS= read -r dfile; do
@@ -208,7 +218,7 @@ run_zenity_fallback() {
                     fi
                     ;;
                 apt)
-                    summary="${summary}  • APT package: ${target}\n"
+                    summary="${summary}  - APT package: ${target}\n"
                     root_cmds+=("apt:${target}")
                     for root in "$HOME/.config" "$HOME/.local/share" "$HOME/.cache"; do
                         if [[ -d "$root/$target" ]]; then
@@ -222,7 +232,7 @@ run_zenity_fallback() {
         if [[ ${#user_paths[@]} -gt 0 ]]; then
             summary="${summary}\nUser data / files to delete:\n"
             for p in "${user_paths[@]}"; do
-                summary="${summary}  • ${p/#$HOME/\~}\n"
+                summary="${summary}  - ${p/#$HOME/\~}\n"
             done
         fi
 
@@ -251,7 +261,7 @@ run_zenity_fallback() {
 
         if [[ "$DRY_RUN" -eq 1 ]]; then
             zenity --info --no-markup --title="Dry Run Result" \
-                --text="Dry run enabled — no changes were made.\n\nWould delete:\n${summary}\nDelete user data: $( [[ $delete_data -eq 1 ]] && echo Yes || echo No )"
+                --text="Dry run enabled - no changes were made.\n\nWould delete:\n${summary}\nDelete user data: $( [[ $delete_data -eq 1 ]] && echo Yes || echo No )"
             continue
         fi
 
@@ -321,8 +331,11 @@ if [[ "$FORCE_ZENITY" -eq 0 ]] && command -v python3 >/dev/null 2>&1 && \
    python3 -c "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
     export APP_DELETER_START_ALL="$START_ALL"
     export APP_DELETER_DRY_RUN="$DRY_RUN"
+    export APP_DELETER_THEME="$THEME_OVERRIDE"
     exec python3 - "$@" <<'PYEOF'
-import configparser
+import concurrent.futures
+import csv
+import json
 import os
 import re
 import shlex
@@ -333,7 +346,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import gi
 
@@ -341,7 +354,10 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
+APP_VERSION = "2.0.0"
 HOME = os.path.realpath(os.path.expanduser("~"))
+SETTINGS_DIR = os.path.join(HOME, ".config", "linux-app-deleter")
+SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
 
 # Snap runtime/base snaps hidden in the default "Apps" view.
 SNAP_INFRA_EXACT = {
@@ -429,7 +445,7 @@ PROTECTED_REL_PATHS = {
     ".local/share/flatpak", ".local/share/gvfs-metadata",
     ".config/autostart", ".config/dconf", ".config/gtk-3.0", ".config/gtk-4.0",
     ".config/pulse", ".config/systemd", ".config/environment.d",
-    ".config/mimeapps.list",
+    ".config/mimeapps.list", ".config/linux-app-deleter",
 }
 
 # Curated mappings for well-known apps whose config/dot-dirs differ from package name.
@@ -482,6 +498,148 @@ VALID_APT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9+._-]+$")
 VALID_FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 VALID_SNAP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]+$")
 
+LIGHT_THEME_CSS = b"""
+window, dialog, .background {
+    background-color: #f8fafc;
+    color: #0f172a;
+}
+headerbar {
+    background-color: #ffffff;
+    color: #0f172a;
+    border-bottom: 1px solid #cbd5e1;
+}
+headerbar button, .toolbar button {
+    color: #0f172a;
+}
+treeview.view {
+    background-color: #ffffff;
+    color: #0f172a;
+}
+treeview.view:selected {
+    background-color: #2563eb;
+    color: #ffffff;
+}
+treeview.view header button {
+    background-color: #f1f5f9;
+    color: #334155;
+    border-bottom: 1px solid #cbd5e1;
+    font-weight: 600;
+}
+entry, searchentry, combobox button {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+}
+actionbar, .inspector-pane, .stats-strip {
+    background-color: #f1f5f9;
+    color: #0f172a;
+    border-top: 1px solid #cbd5e1;
+}
+.inspector-pane {
+    border-top: 0;
+    border-left: 1px solid #cbd5e1;
+}
+.inspector-card {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px;
+}
+.dry-run-active {
+    background-color: #f59e0b;
+    color: #000000;
+    font-weight: bold;
+}
+.stats-strip {
+    border-top: 0;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 4px 12px;
+}
+"""
+
+DARK_THEME_CSS = b"""
+window, dialog, .background {
+    background-color: #0b1020;
+    color: #f1f5f9;
+}
+headerbar {
+    background-color: #111827;
+    color: #f8fafc;
+    border-bottom: 1px solid #1e293b;
+}
+treeview.view {
+    background-color: #0f172a;
+    color: #f1f5f9;
+}
+treeview.view:selected {
+    background-color: #2563eb;
+    color: #ffffff;
+}
+treeview.view header button {
+    background-color: #172033;
+    color: #cbd5e1;
+    border-bottom: 1px solid #1e293b;
+    font-weight: 600;
+}
+entry, searchentry, combobox button {
+    background-color: #131c2e;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+}
+actionbar, .inspector-pane, .stats-strip {
+    background-color: #111827;
+    color: #f1f5f9;
+    border-top: 1px solid #1e293b;
+}
+.inspector-pane {
+    border-top: 0;
+    border-left: 1px solid #1e293b;
+}
+.inspector-card {
+    background-color: #172033;
+    border: 1px solid #293548;
+    border-radius: 8px;
+    padding: 8px;
+}
+.dry-run-active {
+    background-color: #e5a50a;
+    color: #000000;
+    font-weight: bold;
+}
+.stats-strip {
+    border-top: 0;
+    border-bottom: 1px solid #1e293b;
+    padding: 4px 12px;
+}
+"""
+
+APP_FEATURES_CATALOG: List[Tuple[str, str, str, str]] = [
+    ("Discovery", "Flatpak System & User Engine", "Lists system and user Flatpaks with ~/.var/app sandboxes and external config detection.", "mode:apps:flatpak"),
+    ("Discovery", "Snap Engine + Base Filter", "Separates desktop Snaps from runtime bases (core*, gnome-*, mesa-*) with disk size scan.", "mode:apps:snap"),
+    ("Discovery", "APT Desktop & Manual Packages", "Batched dpkg -S + dpkg-query discovery across desktop apps and manual CLI packages.", "mode:all_apt"),
+    ("Discovery", "AppImage & Portable Bundles", "Scans ~/AppImages, ~/Applications, ~/.local/bin, .desktop launchers, and sidecar icons.", "mode:apps:appimage"),
+    ("Discovery", "Leftover / Orphan Data Scanner", "Finds uninstalled ~/.var/app/*, ~/snap/*, and broken ~/.local/share/applications/*.desktop.", "mode:leftover"),
+    ("Cleaners", "Cache Sweeper Mode", "Wipes only app cache folders while keeping every application and setting intact.", "mode:caches"),
+    ("Cleaners", "Unused Flatpak Runtimes", "Removes unused Flatpak runtimes and extensions (flatpak uninstall --unused) safely.", "tool:flatpak_unused"),
+    ("Cleaners", "APT Autoremove & Package Cache", "Purges orphaned APT dependencies and clears /var/cache/apt/archives via pkexec.", "tool:apt_clean"),
+    ("Selection", "Checkbox Multi-Selector", "Check multiple apps across sources with Select All (Ctrl+A), Space toggle, and Clear.", "action:select_all"),
+    ("Selection", "Data-Only vs App-Only Control", "Toggle individual app checkboxes and per-folder data checkboxes inside confirmation.", "none"),
+    ("Selection", "Hide System Packages Filter", "Filter out [system] OS packages cleanly while keeping them accessible on demand.", "action:toggle_system"),
+    ("Safety", "Mandatory Confirmation Modal", "Always asks 'Do you want to delete ...?' with Cancel focused by default.", "none"),
+    ("Safety", "Recoverable Trash Mode (gio)", "Move user data folders and AppImages to Trash instead of permanent deletion.", "none"),
+    ("Safety", "Live Dry-Run Simulation", "Simulate any multi-delete or cache sweep with full command logging and zero disk writes.", "action:toggle_dry"),
+    ("Safety", "Protected Home Path Guard", "Blocks ~, ~/.config, ~/.local/share, ~/Documents, ~/.ssh, and follows zero symlink roots.", "none"),
+    ("Safety", "Running App Process Guard", "Detects live /proc processes for selected apps and offers clean SIGTERM stop first.", "none"),
+    ("Speed", "Parallel Multi-Engine Scan", "Executes Flatpak, Snap, APT, AppImage, and Home scans concurrently in parallel threads.", "action:refresh"),
+    ("Speed", "4-Worker Async Disk Sizer", "Scans multi-GB sandboxes asynchronously without blocking GTK rendering or search.", "none"),
+    ("UI & Workflow", "White (Light) & Dark Themes", "Instant Light and Dark theme switcher persisted automatically in settings.json.", "action:toggle_theme"),
+    ("UI & Workflow", "Collapsible Details Inspector", "Inspect app footprint, running status, and open or wipe individual folders inline.", "action:toggle_inspector"),
+    ("UI & Workflow", "Quick Sort Presets", "Sort instantly by Name, Largest Data, Largest App, Selected First, or Source.", "none"),
+    ("UI & Workflow", "Export Audit Report", "Save full app and user-data disk inventory to JSON, CSV, or Markdown.", "tool:export"),
+    ("UI & Workflow", "Reverse-DNS & KDE *rc Matching", "Detects ~/.config/net.imput.* and ~/.config/*rc files while guarding generic WMClass PWAs.", "none"),
+    ("UI & Workflow", "Zenity Checklist Fallback", "Full --zenity checklist workflow for minimal systems without PyGObject GTK 3.", "none"),
+]
+
 
 @dataclass
 class DataPathItem:
@@ -504,6 +662,7 @@ class AppEntry:
     app_size_bytes: int
     app_files: List[DataPathItem] = field(default_factory=list)
     data_paths: List[DataPathItem] = field(default_factory=list)
+    cache_paths: List[DataPathItem] = field(default_factory=list)
     installation: str = "system"     # flatpak: "system" or "user"
     is_desktop_app: bool = True
     is_system: bool = False
@@ -511,6 +670,7 @@ class AppEntry:
     match_tokens: Tuple[str, ...] = ()
     wm_classes: Tuple[str, ...] = ()
     exec_names: Tuple[str, ...] = ()
+    search_blob: str = ""
 
     @property
     def total_data_bytes(self) -> Optional[int]:
@@ -520,6 +680,36 @@ class AppEntry:
         if len(known) < len(self.data_paths):
             return None
         return sum(known)
+
+    @property
+    def total_cache_bytes(self) -> Optional[int]:
+        if not self.cache_paths:
+            return 0
+        known = [d.size_bytes for d in self.cache_paths if d.size_bytes is not None]
+        if len(known) < len(self.cache_paths):
+            return None
+        return sum(known)
+
+
+def load_settings() -> Dict[str, object]:
+    defaults: Dict[str, object] = {"theme": "light", "show_inspector": True}
+    try:
+        with open(SETTINGS_PATH, "r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        if isinstance(loaded, dict):
+            defaults.update(loaded)
+    except Exception:
+        pass
+    return defaults
+
+
+def save_settings(settings: Dict[str, object]) -> None:
+    try:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)
+        with open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
+            json.dump(settings, fh, indent=2)
+    except OSError:
+        pass
 
 
 def format_bytes(num_bytes: Optional[int]) -> str:
@@ -579,8 +769,6 @@ def is_safe_user_delete_path(path: str) -> bool:
     rel = os.path.relpath(abs_path, HOME)
     if rel in PROTECTED_REL_PATHS:
         return False
-    # Never delete top-level HOME children unless they are known app dotdirs/files,
-    # or inside safe app subtrees (not Documents/Downloads/etc.).
     top = rel.split(os.sep, 1)[0]
     if top in {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Public", "Templates", ".ssh", ".gnupg"}:
         return False
@@ -646,7 +834,6 @@ def parse_desktop_file(path: str) -> Optional[Dict[str, str]]:
         k, v = line.split("=", 1)
         k = k.strip()
         v = v.strip()
-        # Keep unlocalized keys preferentially; only store first seen.
         if "[" not in k and k not in data:
             data[k] = v
     return data if "Name" in data or "Exec" in data else None
@@ -664,7 +851,6 @@ def extract_exec_target(exec_line: str) -> Tuple[str, str]:
         return "", ""
 
     idx = 0
-    # Skip `env VAR=VAL ...`
     if os.path.basename(tokens[0]) == "env":
         idx = 1
         while idx < len(tokens) and ("=" in tokens[idx] or tokens[idx].startswith("-")):
@@ -676,7 +862,6 @@ def extract_exec_target(exec_line: str) -> Tuple[str, str]:
     first = tokens[idx]
     base = os.path.basename(first)
 
-    # Handle `/bin/bash -c "~/Applications/Vicinae.AppImage toggle"`
     if base in ("sh", "bash", "dash") and idx + 2 < len(tokens) and tokens[idx + 1] == "-c":
         inner = tokens[idx + 2].strip()
         try:
@@ -689,6 +874,18 @@ def extract_exec_target(exec_line: str) -> Tuple[str, str]:
 
     expanded = os.path.expanduser(first)
     return base, expanded
+
+
+def make_icon_button(label: str, icon_name: str, tooltip: str = "") -> Gtk.Button:
+    """Create a clean text+symbolic-icon button (zero emojis)."""
+    btn = Gtk.Button(label=label)
+    if icon_name:
+        img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
+        btn.set_image(img)
+        btn.set_always_show_image(True)
+    if tooltip:
+        btn.set_tooltip_text(tooltip)
+    return btn
 
 
 class IconResolver:
@@ -751,18 +948,15 @@ def _normalized_tokens(raw_values: Sequence[str]) -> Set[str]:
         vl = v.lower()
         if len(vl) >= 3 and vl not in GENERIC_TOKENS:
             tokens.add(vl)
-        # Strip .desktop / .appimage suffixes
         for ext in (".desktop", ".appimage"):
             if vl.endswith(ext):
                 stem = vl[:-len(ext)]
                 if len(stem) >= 3 and stem not in GENERIC_TOKENS:
                     tokens.add(stem)
-        # Reverse-DNS last component (e.g., com.vivaldi.Vivaldi -> vivaldi)
         if "." in v:
             last = v.rsplit(".", 1)[-1].lower()
             if len(last) >= 4 and last not in GENERIC_TOKENS:
                 tokens.add(last)
-        # Space <-> hyphen variant (e.g., "OBS Studio" -> "obs-studio")
         hyph = re.sub(r"\s+", "-", vl)
         if len(hyph) >= 4 and hyph not in GENERIC_TOKENS:
             tokens.add(hyph)
@@ -771,9 +965,8 @@ def _normalized_tokens(raw_values: Sequence[str]) -> Set[str]:
 
 def scan_home_data_dirs() -> Dict[str, List[Tuple[str, str]]]:
     """
-    Index top-level folders in ~/.config, ~/.local/share, ~/.cache, ~/.local/state,
-    plus dot-directories in ~ for fast O(1) exact matching per app.
-    Returns mapping: lower_dir_name -> [(full_path, category), ...]
+    Index top-level folders in ~/.config, ~/.local/share, ~/.cache, ~/.local/state
+    plus reverse-DNS tails and KDE *rc config files for O(1) lookup.
     """
     roots = [
         (os.path.join(HOME, ".config"), "Config"),
@@ -793,12 +986,10 @@ def scan_home_data_dirs() -> Dict[str, List[Tuple[str, str]]]:
                         continue
                     lname = entry.name.lower()
                     index.setdefault(lname, []).append((entry.path, cat))
-                    # Index reverse-DNS app dirs (e.g. ~/.config/net.imput.helium -> helium)
                     if "." in lname and entry.is_dir(follow_symlinks=False):
                         tail = lname.rsplit(".", 1)[-1]
                         if len(tail) >= 5 and tail not in GENERIC_TOKENS:
                             index.setdefault(tail, []).append((entry.path, cat))
-                    # Index KDE-style *rc config files inside ~/.config (e.g. akregatorrc -> akregator)
                     if cat == "Config" and lname.endswith("rc") and len(lname) >= 6 and entry.is_file(follow_symlinks=False):
                         stem = lname[:-2]
                         if stem not in GENERIC_TOKENS:
@@ -813,7 +1004,6 @@ def attach_user_data_paths(
     home_index: Dict[str, List[Tuple[str, str]]],
 ) -> None:
     """Find matching data/config/cache folders for every app safely."""
-    # Track which non-flatpak apps claim generic tokens so Flatpaks don't steal native configs.
     native_claimed_tokens: Set[str] = set()
     for app in apps:
         if app.source in ("apt", "snap", "appimage"):
@@ -825,6 +1015,17 @@ def attach_user_data_paths(
 
         seen_paths: Set[str] = set()
         items: List[DataPathItem] = []
+        cache_items: List[DataPathItem] = []
+        seen_cache: Set[str] = set()
+
+        def add_cache(path: str, category: str = "Cache", note: str = "") -> None:
+            abs_c = os.path.abspath(path)
+            if abs_c in seen_cache or not os.path.lexists(abs_c):
+                return
+            if not is_safe_user_delete_path(abs_c):
+                return
+            seen_cache.add(abs_c)
+            cache_items.append(DataPathItem(path=abs_c, category=category, is_primary=True, note=note))
 
         def add_item(path: str, category: str, is_primary: bool, note: str = "") -> None:
             abs_p = os.path.abspath(path)
@@ -833,29 +1034,33 @@ def attach_user_data_paths(
             if not is_safe_user_delete_path(abs_p):
                 return
             seen_paths.add(abs_p)
-            items.append(DataPathItem(path=abs_p, category=category, is_primary=is_primary, note=note))
+            dpi = DataPathItem(path=abs_p, category=category, is_primary=is_primary, note=note)
+            items.append(dpi)
+            if category == "Cache" and is_primary:
+                add_cache(abs_p, "Cache", note)
 
-        # 1. Keep any user data paths already populated during source discovery
         for existing in list(app.data_paths):
             seen_paths.add(os.path.abspath(existing.path))
             items.append(existing)
+            if existing.category == "Cache" and existing.is_primary:
+                add_cache(existing.path, "Cache", existing.note)
 
-        # 2. Source-guaranteed sandbox directories
+        # Sandbox dirs + internal sandbox caches
         if app.source == "flatpak":
             fp_dir = os.path.join(HOME, ".var", "app", app.pkg_id)
             add_item(fp_dir, "Sandbox Data", True, "Flatpak app data, config & cache")
+            add_cache(os.path.join(fp_dir, "cache"), "Sandbox Cache", "Flatpak internal cache")
         elif app.source == "snap":
             snap_dir = os.path.join(HOME, "snap", app.pkg_id)
             add_item(snap_dir, "Snap Data", True, "Snap user data (unchecking saves a snap snapshot)")
+            add_cache(os.path.join(snap_dir, "common", ".cache"), "Snap Cache", "Snap internal cache")
 
-        # 3. Curated known paths (e.g. ~/.mozilla for firefox, ~/.config/Code for code)
         hint_keys = {app.pkg_id.lower(), app.name.lower()} | set(app.match_tokens)
         for hk in hint_keys:
             for rel_hint in KNOWN_DATA_HINTS.get(hk, []):
                 cand = os.path.join(HOME, rel_hint)
                 if os.path.lexists(cand):
                     cat = "Cache" if "/.cache/" in ("/" + rel_hint) else "App Data"
-                    # For Flatpak, external ~/.config/* might belong to a native install if one exists.
                     is_primary = True
                     note = ""
                     if app.source == "flatpak":
@@ -872,14 +1077,12 @@ def attach_user_data_paths(
                             note = "Shared ~/.mozilla (another Firefox install exists)"
                     add_item(cand, cat, is_primary, note)
 
-        # 4. Exact token matching in ~/.config, ~/.local/share, ~/.cache, ~/.local/state
         for tok in sorted(app.match_tokens):
             for match_path, cat in home_index.get(tok, []):
                 if app.source == "flatpak":
-                    # Flatpak normally isolates inside ~/.var/app/<id>, so external dirs are optional.
                     has_native = tok in native_claimed_tokens
                     note = (
-                        "Shared with native/snap app — verify before deleting"
+                        "Shared with native/snap app - verify before deleting"
                         if has_native
                         else "Host folder outside Flatpak sandbox"
                     )
@@ -887,7 +1090,6 @@ def attach_user_data_paths(
                 else:
                     add_item(match_path, cat, True)
 
-        # 5. Exact ~/.<pkg_id> dot-directory (only for safe lengths >= 4)
         for tok in sorted(app.match_tokens):
             if len(tok) >= 4 and "/" not in tok and " " not in tok:
                 dot_cand = os.path.join(HOME, "." + tok)
@@ -897,287 +1099,147 @@ def attach_user_data_paths(
                     add_item(dot_cand, "Dot Data", is_prim, note)
 
         app.data_paths = items
+        app.cache_paths = cache_items
 
 
-def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
-    """Discover Flatpak, Snap, APT, AppImage/Local apps, and Leftover app data."""
-    apps: List[AppEntry] = []
-    installed_flatpak_ids: Set[str] = set()
-    installed_snap_names: Set[str] = set()
-    claimed_home_desktop_paths: Set[str] = set()
+def _fetch_flatpak_raw() -> List[Tuple[str, str, str, str, str]]:
+    if not shutil.which("flatpak"):
+        return []
+    rows: List[Tuple[str, str, str, str, str]] = []
+    try:
+        out = subprocess.check_output(
+            ["flatpak", "list", "--app", "--columns=name,application,origin,installation,size"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            name = parts[0].strip() or parts[1].strip()
+            app_id = parts[1].strip()
+            origin = parts[2].strip() if len(parts) > 2 else ""
+            inst = parts[3].strip() if len(parts) > 3 else "system"
+            size_str = parts[4].strip() if len(parts) > 4 else ""
+            rows.append((name, app_id, origin, inst, size_str))
+    except Exception:
+        pass
+    return rows
 
-    # ------------------------------------------------------------------
-    # 1. Flatpak Apps
-    # ------------------------------------------------------------------
-    if shutil.which("flatpak"):
-        try:
-            out = subprocess.check_output(
-                ["flatpak", "list", "--app", "--columns=name,application,origin,installation,size"],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            )
-            for line in out.splitlines():
-                parts = line.split("\t")
-                if len(parts) < 2:
-                    continue
-                name = parts[0].strip() or parts[1].strip()
-                app_id = parts[1].strip()
-                origin = parts[2].strip() if len(parts) > 2 else ""
-                inst = parts[3].strip() if len(parts) > 3 else "system"
-                size_str = parts[4].strip() if len(parts) > 4 else ""
-                installed_flatpak_ids.add(app_id)
 
-                dinfo = icon_resolver.by_id.get(app_id.lower())
-                icon_cands = [app_id]
-                summary = f"{app_id} ({origin})" if origin else app_id
-                if dinfo:
-                    if dinfo.get_icon():
-                        icon_cands.insert(0, dinfo.get_icon().to_string() or "")
-                    desc = dinfo.get_description()
-                    if desc:
-                        summary = f"{app_id} — {desc}"
+def _fetch_snap_raw() -> List[Tuple[str, str, str, str, int, Optional[Dict[str, str]]]]:
+    if not shutil.which("snap"):
+        return []
+    rows: List[Tuple[str, str, str, str, int, Optional[Dict[str, str]]]] = []
+    try:
+        out = subprocess.check_output(
+            ["snap", "list", "--color=never"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        snaps_dir = "/var/lib/snapd/snaps"
+        snap_files_list = os.listdir(snaps_dir) if os.path.isdir(snaps_dir) else []
+        snap_desktop_dir = "/var/lib/snapd/desktop/applications"
+        snap_desk_files = sorted(os.listdir(snap_desktop_dir)) if os.path.isdir(snap_desktop_dir) else []
 
-                icon_name = icon_resolver.resolve_icon_name(icon_cands)
-                tokens = _normalized_tokens([app_id, name])
-                apps.append(
-                    AppEntry(
-                        key=f"flatpak:{inst}:{app_id}",
-                        name=name,
-                        pkg_id=app_id,
-                        source="flatpak",
-                        source_label=f"Flatpak ({inst})",
-                        summary=summary,
-                        icon_name=icon_name,
-                        app_size_bytes=parse_human_size(size_str),
-                        installation=inst if inst in ("system", "user") else "system",
-                        is_desktop_app=True,
-                        is_system=False,
-                        match_tokens=tuple(sorted(tokens)),
-                    )
-                )
-        except Exception:
-            pass
+        for line in out.splitlines()[1:]:
+            cols = line.split()
+            if len(cols) < 5:
+                continue
+            sname = cols[0].strip()
+            sver = cols[1].strip()
+            spub = cols[4].strip().rstrip("*")
+            snotes = cols[5].strip() if len(cols) > 5 else "-"
 
-    # ------------------------------------------------------------------
-    # 2. Snap Apps
-    # ------------------------------------------------------------------
-    if shutil.which("snap"):
-        try:
-            out = subprocess.check_output(
-                ["snap", "list", "--color=never"],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            )
-            for line in out.splitlines()[1:]:
-                cols = line.split()
-                if len(cols) < 5:
-                    continue
-                sname = cols[0].strip()
-                sver = cols[1].strip()
-                spub = cols[4].strip().rstrip("*")
-                snotes = cols[5].strip() if len(cols) > 5 else "-"
-                installed_snap_names.add(sname)
-
-                is_infra = (
-                    snotes in ("base", "snapd")
-                    or sname in SNAP_INFRA_EXACT
-                    or bool(SNAP_INFRA_RE.match(sname))
-                )
-
-                # Estimate snap package disk size from /var/lib/snapd/snaps
-                snap_bytes = 0
-                snaps_dir = "/var/lib/snapd/snaps"
-                if os.path.isdir(snaps_dir):
+            snap_bytes = 0
+            for fn in snap_files_list:
+                if fn.startswith(sname + "_") and fn.endswith(".snap"):
                     try:
-                        for fn in os.listdir(snaps_dir):
-                            if fn.startswith(sname + "_") and fn.endswith(".snap"):
-                                snap_bytes += os.path.getsize(os.path.join(snaps_dir, fn))
+                        snap_bytes += os.path.getsize(os.path.join(snaps_dir, fn))
                     except OSError:
                         pass
 
-                # Find Snap desktop metadata if present
-                display_name = sname
-                icon_cands = [sname]
-                snap_desktop_dir = "/var/lib/snapd/desktop/applications"
-                if os.path.isdir(snap_desktop_dir):
-                    try:
-                        for fn in sorted(os.listdir(snap_desktop_dir)):
-                            if fn.startswith(f"{sname}_") and fn.endswith(".desktop"):
-                                ddata = parse_desktop_file(os.path.join(snap_desktop_dir, fn))
-                                if ddata:
-                                    if ddata.get("Name"):
-                                        display_name = ddata["Name"]
-                                    if ddata.get("Icon"):
-                                        icon_cands.insert(0, ddata["Icon"])
-                                    break
-                    except OSError:
-                        pass
+            ddata = None
+            for fn in snap_desk_files:
+                if fn.startswith(f"{sname}_") and fn.endswith(".desktop"):
+                    ddata = parse_desktop_file(os.path.join(snap_desktop_dir, fn))
+                    if ddata:
+                        break
+            rows.append((sname, sver, spub, snotes, snap_bytes, ddata))
+    except Exception:
+        pass
+    return rows
 
-                icon_name = icon_resolver.resolve_icon_name(icon_cands)
-                tokens = _normalized_tokens([sname, display_name])
-                apps.append(
-                    AppEntry(
-                        key=f"snap:{sname}",
-                        name=display_name,
-                        pkg_id=sname,
-                        source="snap",
-                        source_label="Snap (base)" if is_infra else "Snap",
-                        summary=f"v{sver} · Publisher: {spub}",
-                        icon_name=icon_name,
-                        app_size_bytes=snap_bytes,
-                        is_desktop_app=not is_infra,
-                        is_system=is_infra,
-                        match_tokens=tuple(sorted(tokens)),
-                    )
-                )
+
+def _fetch_apt_raw() -> Tuple[Set[str], Dict[str, List[Dict[str, str]]], List[Tuple[str, str, str, str, str, str]]]:
+    if not (shutil.which("dpkg-query") and shutil.which("dpkg")):
+        return set(), {}, []
+    manual_pkgs: Set[str] = set()
+    if shutil.which("apt-mark"):
+        try:
+            mout = subprocess.check_output(["apt-mark", "showmanual"], text=True, stderr=subprocess.DEVNULL)
+            manual_pkgs = {ln.strip() for ln in mout.splitlines() if ln.strip()}
         except Exception:
             pass
 
-    # ------------------------------------------------------------------
-    # 3. APT / DEB Packages + Desktop Apps
-    # ------------------------------------------------------------------
-    if shutil.which("dpkg-query") and shutil.which("dpkg"):
-        manual_pkgs: Set[str] = set()
-        if shutil.which("apt-mark"):
+    desktop_files: List[str] = []
+    for ddir in ("/usr/share/applications", "/usr/local/share/applications"):
+        if os.path.isdir(ddir):
             try:
-                mout = subprocess.check_output(["apt-mark", "showmanual"], text=True, stderr=subprocess.DEVNULL)
-                manual_pkgs = {ln.strip() for ln in mout.splitlines() if ln.strip()}
-            except Exception:
+                for fn in sorted(os.listdir(ddir)):
+                    if fn.endswith(".desktop"):
+                        desktop_files.append(os.path.join(ddir, fn))
+            except OSError:
                 pass
 
-        # Map /usr/share/applications/*.desktop -> owning dpkg package in one fast call
-        desktop_files: List[str] = []
-        for ddir in ("/usr/share/applications", "/usr/local/share/applications"):
-            if os.path.isdir(ddir):
-                try:
-                    for fn in sorted(os.listdir(ddir)):
-                        if fn.endswith(".desktop"):
-                            desktop_files.append(os.path.join(ddir, fn))
-                except OSError:
-                    pass
-
-        pkg_desktops: Dict[str, List[Dict[str, str]]] = {}
-        if desktop_files:
-            # Chunk at 300 files per call to stay well below ARG_MAX
-            for i in range(0, len(desktop_files), 300):
-                chunk = desktop_files[i : i + 300]
-                try:
-                    proc = subprocess.run(
-                        ["dpkg", "-S", *chunk],
-                        capture_output=True,
-                        text=True,
-                    )
-                    for ln in proc.stdout.splitlines():
-                        if ": " not in ln:
-                            continue
-                        pkg_part, dpath = ln.split(": ", 1)
-                        # dpkg -S may return "pkg:arch: /path" or "pkg1, pkg2: /path"
-                        for p in pkg_part.split(","):
-                            pname = p.strip().split(":", 1)[0]
-                            if pname:
-                                parsed = parse_desktop_file(dpath.strip())
-                                if parsed:
-                                    pkg_desktops.setdefault(pname, []).append(parsed)
-                except Exception:
-                    pass
-
-        # Single dpkg-query for all installed packages
+    pkg_desktops: Dict[str, List[Dict[str, str]]] = {}
+    for i in range(0, len(desktop_files), 300):
+        chunk = desktop_files[i : i + 300]
         try:
-            qout = subprocess.check_output(
-                [
-                    "dpkg-query",
-                    "-W",
-                    "-f=${Package}\t${Installed-Size}\t${Essential}\t${Priority}\t${Status}\t${binary:Summary}\n",
-                ],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            )
-            for ln in qout.splitlines():
-                parts = ln.split("\t")
-                if len(parts) < 6:
+            proc = subprocess.run(["dpkg", "-S", *chunk], capture_output=True, text=True)
+            for ln in proc.stdout.splitlines():
+                if ": " not in ln:
                     continue
-                pkg, size_kb_str, essential, priority, status, summary = parts[:6]
-                if "install ok installed" not in status:
+                pkg_part, dpath = ln.split(": ", 1)
+                parsed = parse_desktop_file(dpath.strip())
+                if not parsed:
                     continue
-
-                is_manual = pkg in manual_pkgs
-                dlist = pkg_desktops.get(pkg, [])
-                visible_dlist = [
-                    d for d in dlist if d.get("NoDisplay", "").lower() != "true" and d.get("Hidden", "").lower() != "true"
-                ]
-
-                # Skip purely automatic library/plumbing packages unless they provide a visible desktop app
-                if not visible_dlist and not is_manual:
-                    continue
-
-                try:
-                    app_bytes = int(size_kb_str) * 1024
-                except ValueError:
-                    app_bytes = 0
-
-                is_system = (
-                    essential.lower() == "yes"
-                    or priority.lower() in ("required", "important")
-                    or pkg in CRITICAL_APT_EXACT
-                    or pkg.startswith(CRITICAL_APT_PREFIXES)
-                )
-
-                display_name = pkg
-                icon_cands: List[str] = [pkg]
-                token_inputs: List[str] = [pkg]
-                exec_names: List[str] = []
-                wm_classes: List[str] = []
-
-                chosen_desktop = visible_dlist[0] if visible_dlist else (dlist[0] if dlist else None)
-                if chosen_desktop:
-                    if chosen_desktop.get("Name"):
-                        display_name = chosen_desktop["Name"]
-                    if chosen_desktop.get("Icon"):
-                        icon_cands.insert(0, chosen_desktop["Icon"])
-                    if chosen_desktop.get("StartupWMClass"):
-                        wm = chosen_desktop["StartupWMClass"]
-                        wm_classes.append(wm)
-                        if wm.lower() not in GENERIC_WM_CLASSES:
-                            token_inputs.append(wm)
-                    exe_base, _ = extract_exec_target(chosen_desktop.get("Exec", ""))
-                    if exe_base:
-                        exec_names.append(exe_base)
-                        token_inputs.append(exe_base)
-                    dfile_base = os.path.basename(chosen_desktop.get("_path", ""))
-                    if dfile_base:
-                        token_inputs.append(dfile_base)
-                token_inputs.append(display_name)
-
-                icon_name = icon_resolver.resolve_icon_name(icon_cands)
-                is_desktop_app = bool(visible_dlist)
-
-                apps.append(
-                    AppEntry(
-                        key=f"apt:{pkg}",
-                        name=display_name,
-                        pkg_id=pkg,
-                        source="apt",
-                        source_label="APT" if is_desktop_app else "APT (CLI/pkg)",
-                        summary=f"{pkg} — {summary}" if display_name != pkg and summary else (summary or pkg),
-                        icon_name=icon_name,
-                        app_size_bytes=app_bytes,
-                        is_desktop_app=is_desktop_app,
-                        is_system=is_system,
-                        is_manual_apt=is_manual,
-                        match_tokens=tuple(sorted(_normalized_tokens(token_inputs))),
-                        wm_classes=tuple(wm_classes),
-                        exec_names=tuple(exec_names),
-                    )
-                )
+                for p in pkg_part.split(","):
+                    pname = p.strip().split(":", 1)[0]
+                    if pname:
+                        pkg_desktops.setdefault(pname, []).append(parsed)
         except Exception:
             pass
 
-    # ------------------------------------------------------------------
-    # 4. AppImage & Local Portable Apps (~/.local/share/applications, ~/AppImages, ~/Applications, ~/.local/bin)
-    # ------------------------------------------------------------------
+    dpkg_rows: List[Tuple[str, str, str, str, str, str]] = []
+    try:
+        qout = subprocess.check_output(
+            [
+                "dpkg-query",
+                "-W",
+                "-f=${Package}\t${Installed-Size}\t${Essential}\t${Priority}\t${Status}\t${binary:Summary}\n",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        for ln in qout.splitlines():
+            parts = ln.split("\t")
+            if len(parts) >= 6:
+                dpkg_rows.append(tuple(parts[:6]))  # type: ignore[arg-type]
+    except Exception:
+        pass
+    return manual_pkgs, pkg_desktops, dpkg_rows
+
+
+def _fetch_local_raw() -> Tuple[
+    Dict[str, Tuple[Optional[str], Optional[Dict[str, str]]]],
+    List[Tuple[str, Dict[str, str], str]],
+    Set[str],
+]:
     local_app_dir = os.path.join(HOME, ".local", "share", "applications")
     local_exec_map: Dict[str, Tuple[str, Dict[str, str]]] = {}
     broken_launchers: List[Tuple[str, Dict[str, str], str]] = []
+    claimed_desktops: Set[str] = set()
 
     if os.path.isdir(local_app_dir):
         try:
@@ -1194,7 +1256,6 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
                 try_exec = os.path.expanduser(ddata.get("TryExec", ""))
                 exe_base, exe_target = extract_exec_target(exec_line)
 
-                # Ignore local overrides/wrappers for flatpak, snap, gapplication, or system /usr apps
                 if exe_base in ("flatpak", "snap", "gapplication", "xdg-open"):
                     continue
 
@@ -1206,17 +1267,15 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
                         else:
                             broken_launchers.append((dpath, ddata, target_check))
                 elif target_check and not target_check.startswith("/usr"):
-                    # Relative command; only register if clearly not a system binary
                     if not shutil.which(exe_base):
                         broken_launchers.append((dpath, ddata, target_check))
         except OSError:
             pass
 
-    # Scan candidate portable app binaries
     discovered_binaries: Dict[str, Tuple[Optional[str], Optional[Dict[str, str]]]] = {}
     for exe_real, (dpath, ddata) in local_exec_map.items():
         discovered_binaries[exe_real] = (dpath, ddata)
-        claimed_home_desktop_paths.add(os.path.abspath(dpath))
+        claimed_desktops.add(os.path.abspath(dpath))
 
     for scan_dir in (
         os.path.join(HOME, "AppImages"),
@@ -1226,7 +1285,6 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
         if not os.path.isdir(scan_dir):
             continue
         for root, dirs, files in os.walk(scan_dir):
-            # Limit depth to 2 and skip extracted squashfs / icon caches
             rel_depth = os.path.relpath(root, scan_dir)
             depth = 0 if rel_depth == "." else rel_depth.count(os.sep) + 1
             dirs[:] = [d for d in dirs if d not in (".icons", "squashfs-root", "__pycache__", ".git")]
@@ -1238,6 +1296,173 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
                     if fpath not in discovered_binaries:
                         discovered_binaries[fpath] = (None, None)
 
+    return discovered_binaries, broken_launchers, claimed_desktops
+
+
+def _build_search_blob(app: AppEntry) -> str:
+    return " ".join([
+        app.name.lower(),
+        app.pkg_id.lower(),
+        app.summary.lower(),
+        app.source_label.lower(),
+        *(format_home_path(d.path).lower() for d in app.data_paths),
+        *(format_home_path(f.path).lower() for f in app.app_files),
+    ])
+
+
+def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
+    """Discover Flatpak, Snap, APT, AppImage/Local apps, and Leftover data in parallel."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+        fut_fp = pool.submit(_fetch_flatpak_raw)
+        fut_snap = pool.submit(_fetch_snap_raw)
+        fut_apt = pool.submit(_fetch_apt_raw)
+        fut_local = pool.submit(_fetch_local_raw)
+        fut_home = pool.submit(scan_home_data_dirs)
+
+        flatpak_raw = fut_fp.result()
+        snap_raw = fut_snap.result()
+        manual_pkgs, pkg_desktops, dpkg_rows = fut_apt.result()
+        discovered_binaries, broken_launchers, claimed_home_desktop_paths = fut_local.result()
+        home_index = fut_home.result()
+
+    apps: List[AppEntry] = []
+    installed_flatpak_ids: Set[str] = set()
+    installed_snap_names: Set[str] = set()
+
+    # 1. Flatpak Apps
+    for name, app_id, origin, inst, size_str in flatpak_raw:
+        installed_flatpak_ids.add(app_id)
+        dinfo = icon_resolver.by_id.get(app_id.lower())
+        icon_cands = [app_id]
+        summary = f"{app_id} ({origin})" if origin else app_id
+        if dinfo:
+            if dinfo.get_icon():
+                icon_cands.insert(0, dinfo.get_icon().to_string() or "")
+            desc = dinfo.get_description()
+            if desc:
+                summary = f"{app_id} - {desc}"
+
+        apps.append(
+            AppEntry(
+                key=f"flatpak:{inst}:{app_id}",
+                name=name,
+                pkg_id=app_id,
+                source="flatpak",
+                source_label=f"Flatpak ({inst})",
+                summary=summary,
+                icon_name=icon_resolver.resolve_icon_name(icon_cands),
+                app_size_bytes=parse_human_size(size_str),
+                installation=inst if inst in ("system", "user") else "system",
+                is_desktop_app=True,
+                is_system=False,
+                match_tokens=tuple(sorted(_normalized_tokens([app_id, name]))),
+            )
+        )
+
+    # 2. Snap Apps
+    for sname, sver, spub, snotes, snap_bytes, ddata in snap_raw:
+        installed_snap_names.add(sname)
+        is_infra = (
+            snotes in ("base", "snapd")
+            or sname in SNAP_INFRA_EXACT
+            or bool(SNAP_INFRA_RE.match(sname))
+        )
+        display_name = sname
+        icon_cands = [sname]
+        if ddata:
+            if ddata.get("Name"):
+                display_name = ddata["Name"]
+            if ddata.get("Icon"):
+                icon_cands.insert(0, ddata["Icon"])
+
+        apps.append(
+            AppEntry(
+                key=f"snap:{sname}",
+                name=display_name,
+                pkg_id=sname,
+                source="snap",
+                source_label="Snap (base)" if is_infra else "Snap",
+                summary=f"v{sver} · Publisher: {spub}",
+                icon_name=icon_resolver.resolve_icon_name(icon_cands),
+                app_size_bytes=snap_bytes,
+                is_desktop_app=not is_infra,
+                is_system=is_infra,
+                match_tokens=tuple(sorted(_normalized_tokens([sname, display_name]))),
+            )
+        )
+
+    # 3. APT / DEB Packages
+    for pkg, size_kb_str, essential, priority, status, summary in dpkg_rows:
+        if "install ok installed" not in status:
+            continue
+        is_manual = pkg in manual_pkgs
+        dlist = pkg_desktops.get(pkg, [])
+        visible_dlist = [
+            d for d in dlist if d.get("NoDisplay", "").lower() != "true" and d.get("Hidden", "").lower() != "true"
+        ]
+        if not visible_dlist and not is_manual:
+            continue
+
+        try:
+            app_bytes = int(size_kb_str) * 1024
+        except ValueError:
+            app_bytes = 0
+
+        is_system = (
+            essential.lower() == "yes"
+            or priority.lower() in ("required", "important")
+            or pkg in CRITICAL_APT_EXACT
+            or pkg.startswith(CRITICAL_APT_PREFIXES)
+        )
+
+        display_name = pkg
+        icon_cands: List[str] = [pkg]
+        token_inputs: List[str] = [pkg]
+        exec_names: List[str] = []
+        wm_classes: List[str] = []
+
+        chosen_desktop = visible_dlist[0] if visible_dlist else (dlist[0] if dlist else None)
+        if chosen_desktop:
+            if chosen_desktop.get("Name"):
+                display_name = chosen_desktop["Name"]
+            if chosen_desktop.get("Icon"):
+                icon_cands.insert(0, chosen_desktop["Icon"])
+            if chosen_desktop.get("StartupWMClass"):
+                wm = chosen_desktop["StartupWMClass"]
+                wm_classes.append(wm)
+                if wm.lower() not in GENERIC_WM_CLASSES:
+                    token_inputs.append(wm)
+            exe_base, _ = extract_exec_target(chosen_desktop.get("Exec", ""))
+            if exe_base:
+                exec_names.append(exe_base)
+                token_inputs.append(exe_base)
+            dfile_base = os.path.basename(chosen_desktop.get("_path", ""))
+            if dfile_base:
+                token_inputs.append(dfile_base)
+        token_inputs.append(display_name)
+
+        is_desktop_app = bool(visible_dlist)
+        apps.append(
+            AppEntry(
+                key=f"apt:{pkg}",
+                name=display_name,
+                pkg_id=pkg,
+                source="apt",
+                source_label="APT" if is_desktop_app else "APT (CLI/pkg)",
+                summary=f"{pkg} - {summary}" if display_name != pkg and summary else (summary or pkg),
+                icon_name=icon_resolver.resolve_icon_name(icon_cands),
+                app_size_bytes=app_bytes,
+                is_desktop_app=is_desktop_app,
+                is_system=is_system,
+                is_manual_apt=is_manual,
+                match_tokens=tuple(sorted(_normalized_tokens(token_inputs))),
+                wm_classes=tuple(wm_classes),
+                exec_names=tuple(exec_names),
+            )
+        )
+
+    # 4. AppImage & Local Portable Apps
+    apps_root = os.path.realpath(os.path.join(HOME, "Applications"))
     for exe_real, (dpath, ddata) in sorted(discovered_binaries.items()):
         if not os.path.exists(exe_real):
             continue
@@ -1250,16 +1475,13 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
         base_fn = os.path.basename(exe_real)
         stem = re.sub(r"\.appimage$", "", base_fn, flags=re.IGNORECASE)
         display_name = (ddata.get("Name") if ddata else None) or stem
-        is_appimage = base_fn.lower().endswith(".appimage") or (ddata and "X-AppImage-Name" in ddata)
+        is_appimage = base_fn.lower().endswith(".appimage") or bool(ddata and "X-AppImage-Name" in ddata)
 
         icon_cands = [stem]
         if ddata and ddata.get("Icon"):
             icon_cands.insert(0, ddata["Icon"])
-        icon_name = icon_resolver.resolve_icon_name(icon_cands)
 
         extra_paths: List[DataPathItem] = []
-        # If app resides in its own dedicated subdirectory inside ~/Applications/<AppName>/...
-        apps_root = os.path.realpath(os.path.join(HOME, "Applications"))
         parent_inside_apps = None
         if exe_real.startswith(apps_root + os.sep):
             rel_parts = os.path.relpath(exe_real, apps_root).split(os.sep)
@@ -1286,7 +1508,6 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
             extra_paths.append(
                 DataPathItem(path=dpath, category="Launcher", is_primary=True, note="Desktop shortcut")
             )
-            # Gear Lever / AppImage sidecar icon inside ~/AppImages/.icons or ~/.local/share/icons
             if ddata and ddata.get("Icon") and os.path.isabs(ddata["Icon"]):
                 icon_p = os.path.realpath(ddata["Icon"])
                 icons_roots = (
@@ -1305,7 +1526,6 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
                 token_inputs.append(wm)
             if ddata.get("X-AppImage-Name"):
                 token_inputs.append(ddata["X-AppImage-Name"])
-        # Strip hash suffixes like `stacer.appimage_e99485e` -> `stacer`
         clean_stem = re.sub(r"(\.appimage)?_[0-9a-f]{5,}$", "", stem, flags=re.IGNORECASE)
         if clean_stem:
             token_inputs.append(clean_stem)
@@ -1318,7 +1538,7 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
                 source="appimage",
                 source_label="AppImage" if is_appimage else "Local App",
                 summary=format_home_path(exe_real),
-                icon_name=icon_name,
+                icon_name=icon_resolver.resolve_icon_name(icon_cands),
                 app_size_bytes=exe_size,
                 app_files=extra_paths,
                 is_desktop_app=True,
@@ -1327,15 +1547,10 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
             )
         )
 
-    # ------------------------------------------------------------------
-    # 5. Attach home data/config/cache directories to all discovered apps
-    # ------------------------------------------------------------------
-    home_index = scan_home_data_dirs()
+    # 5. Attach home data & caches
     attach_user_data_paths(apps, home_index)
 
-    # ------------------------------------------------------------------
-    # 6. Leftover / Orphan Data (~/.var/app/*, ~/snap/*, broken .desktop)
-    # ------------------------------------------------------------------
+    # 6. Leftover Data
     var_app_dir = os.path.join(HOME, ".var", "app")
     if os.path.isdir(var_app_dir):
         try:
@@ -1433,6 +1648,9 @@ def discover_apps(icon_resolver: IconResolver) -> List[AppEntry]:
             )
         )
 
+    for app in apps:
+        app.search_blob = _build_search_blob(app)
+
     return apps
 
 
@@ -1512,7 +1730,7 @@ def find_running_pids_for_apps(selected_apps: Sequence[AppEntry]) -> List[Tuple[
 
 
 class ConfirmDeleteDialog(Gtk.Dialog):
-    """Explicit confirmation dialog listing every app and data path with checkboxes."""
+    """Explicit confirmation dialog listing every app and data/cache path with checkboxes."""
 
     def __init__(
         self,
@@ -1520,12 +1738,19 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         selected_apps: Sequence[AppEntry],
         running_pids: Sequence[Tuple[int, str]],
         dry_run: bool,
+        cache_only: bool = False,
+        data_only: bool = False,
     ) -> None:
-        title = "Simulate Delete (Dry Run)" if dry_run else "Confirm App & Data Deletion"
+        if dry_run:
+            title = "Simulate Cache Sweep (Dry Run)" if cache_only else "Simulate Delete (Dry Run)"
+        else:
+            title = "Confirm Cache Sweep" if cache_only else "Confirm App & Data Deletion"
         super().__init__(title=title, transient_for=parent, modal=True)
-        self.set_default_size(700, 560)
+        self.set_default_size(740, 580)
         self.selected_apps = list(selected_apps)
         self.dry_run = dry_run
+        self.cache_only = cache_only
+        self.data_only = data_only
         self.app_checks: Dict[str, Gtk.CheckButton] = {}
         self.data_checks: List[Tuple[AppEntry, DataPathItem, Gtk.CheckButton]] = []
 
@@ -1533,14 +1758,24 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         content.set_spacing(10)
         content.set_border_width(14)
 
-        # Headline question
-        if len(selected_apps) == 1:
-            q_text = f'Do you want to delete "{selected_apps[0].name}" and its data?'
+        if cache_only:
+            if len(selected_apps) == 1:
+                q_text = f'Do you want to sweep caches for "{selected_apps[0].name}"? (App stays installed)'
+            else:
+                q_text = f"Do you want to sweep caches for these {len(selected_apps)} apps? (Apps stay installed)"
+        elif data_only:
+            if len(selected_apps) == 1:
+                q_text = f'Do you want to wipe user data for "{selected_apps[0].name}"? (App stays installed)'
+            else:
+                q_text = f"Do you want to wipe user data for these {len(selected_apps)} apps? (Apps stay installed)"
         else:
-            q_text = f"Do you want to delete these {len(selected_apps)} items and their data?"
+            if len(selected_apps) == 1:
+                q_text = f'Do you want to delete "{selected_apps[0].name}" and its data?'
+            else:
+                q_text = f"Do you want to delete these {len(selected_apps)} items and their data?"
 
         hdr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        icon_name = "dialog-warning" if any(a.is_system for a in selected_apps) else "user-trash-full"
+        icon_name = "dialog-warning" if (not cache_only and not data_only and any(a.is_system for a in selected_apps)) else "user-trash-full"
         hdr_icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
         hdr_box.pack_start(hdr_icon, False, False, 0)
 
@@ -1551,7 +1786,7 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         q_lbl.set_line_wrap(True)
         hdr_vbox.pack_start(q_lbl, False, False, 0)
 
-        sub = "Review every application and data folder below. Only checked items will be deleted."
+        sub = "Review every checked item below. Only checked entries will be removed."
         if dry_run:
             sub = "[DRY RUN MODE] Nothing on your system will be modified."
         sub_lbl = Gtk.Label(label=sub)
@@ -1561,8 +1796,7 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         hdr_box.pack_start(hdr_vbox, True, True, 0)
         content.pack_start(hdr_box, False, False, 0)
 
-        # Warnings (system packages / running apps)
-        if any(a.is_system for a in selected_apps):
+        if not cache_only and not data_only and any(a.is_system for a in selected_apps):
             sys_names = ", ".join(a.name for a in selected_apps if a.is_system)
             warn = Gtk.Label()
             warn.set_markup(
@@ -1575,11 +1809,11 @@ class ConfirmDeleteDialog(Gtk.Dialog):
             content.pack_start(warn, False, False, 0)
 
         self.chk_stop_running: Optional[Gtk.CheckButton] = None
-        if running_pids:
+        if running_pids and not cache_only:
             run_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             run_lbl = Gtk.Label()
             run_lbl.set_markup(
-                f"<span foreground='#e5a50a' weight='bold'>Running right now:</span> "
+                f"<span foreground='#b45309' weight='bold'>Running right now:</span> "
                 f"{len(running_pids)} active process(es) detected."
             )
             run_lbl.set_xalign(0.0)
@@ -1591,7 +1825,6 @@ class ConfirmDeleteDialog(Gtk.Dialog):
             run_box.pack_start(self.chk_stop_running, False, False, 0)
             content.pack_start(run_box, False, False, 0)
 
-        # Scrollable checklist
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scrolled.set_vexpand(True)
@@ -1600,8 +1833,7 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         list_box.set_border_width(6)
         scrolled.add(list_box)
 
-        # 1. Applications section (skip for pure leftover items)
-        uninstallable = [a for a in selected_apps if a.source != "leftover"]
+        uninstallable = [] if (cache_only or data_only) else [a for a in selected_apps if a.source != "leftover"]
         if uninstallable:
             app_hdr = Gtk.Label()
             app_hdr.set_markup("<b>Applications to Uninstall</b>")
@@ -1611,9 +1843,9 @@ class ConfirmDeleteDialog(Gtk.Dialog):
             for app in uninstallable:
                 if app.source == "appimage":
                     files_desc = ", ".join(format_home_path(f.path) for f in app.app_files)
-                    lbl = f"Remove {app.name} ({app.source_label}: {files_desc}) — {format_bytes(app.app_size_bytes)}"
+                    lbl = f"Remove {app.name} ({app.source_label}: {files_desc}) - {format_bytes(app.app_size_bytes)}"
                 else:
-                    lbl = f"Uninstall {app.name} [{app.source_label}: {app.pkg_id}] — {format_bytes(app.app_size_bytes)}"
+                    lbl = f"Uninstall {app.name} [{app.source_label}: {app.pkg_id}] - {format_bytes(app.app_size_bytes)}"
                 chk = Gtk.CheckButton()
                 lbl_w = Gtk.Label(label=lbl)
                 lbl_w.set_xalign(0.0)
@@ -1624,10 +1856,10 @@ class ConfirmDeleteDialog(Gtk.Dialog):
                 self.app_checks[app.key] = chk
                 list_box.pack_start(chk, False, False, 0)
 
-        # 2. Data / Config / Cache section
         all_data_entries: List[Tuple[AppEntry, DataPathItem]] = []
         for app in selected_apps:
-            for d in app.data_paths:
+            source_items = app.cache_paths if cache_only else app.data_paths
+            for d in source_items:
                 if d.size_bytes is None:
                     d.size_bytes = compute_path_size(d.path)
                 all_data_entries.append((app, d))
@@ -1635,13 +1867,14 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         if all_data_entries:
             data_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             data_hdr = Gtk.Label()
-            data_hdr.set_markup("<b>User Data, Config, Cache &amp; Files</b>")
+            hdr_title = "<b>Cache Directories</b>" if cache_only else "<b>User Data, Config, Cache &amp; Files</b>"
+            data_hdr.set_markup(hdr_title)
             data_hdr.set_xalign(0.0)
             data_hdr_row.pack_start(data_hdr, True, True, 0)
 
-            btn_all = Gtk.Button(label="Select All Data")
+            btn_all = make_icon_button("Select All Data", "edit-select-all-symbolic")
             btn_all.connect("clicked", lambda *_: self._set_all_data(True))
-            btn_none = Gtk.Button(label="App Only (No Data)")
+            btn_none = make_icon_button("Clear Data Selection" if (cache_only or data_only) else "App Only (No Data)", "edit-clear-symbolic")
             btn_none.connect("clicked", lambda *_: self._set_all_data(False))
             data_hdr_row.pack_end(btn_none, False, False, 0)
             data_hdr_row.pack_end(btn_all, False, False, 0)
@@ -1651,7 +1884,7 @@ class ConfirmDeleteDialog(Gtk.Dialog):
                 pretty_path = format_home_path(item.path)
                 sz = format_bytes(item.size_bytes)
                 prefix = f"[{app.name}] " if len(selected_apps) > 1 else ""
-                note_txt = f" — {item.note}" if item.note else ""
+                note_txt = f" - {item.note}" if item.note else ""
                 chk = Gtk.CheckButton()
                 lbl = Gtk.Label()
                 lbl.set_markup(
@@ -1663,12 +1896,13 @@ class ConfirmDeleteDialog(Gtk.Dialog):
                 lbl.set_xalign(0.0)
                 lbl.set_line_wrap(True)
                 chk.add(lbl)
-                chk.set_active(item.is_primary)
+                chk.set_active(True if cache_only else item.is_primary)
                 chk.connect("toggled", lambda *_: self._update_total_label())
                 self.data_checks.append((app, item, chk))
                 list_box.pack_start(chk, False, False, 0)
         else:
-            no_data = Gtk.Label(label="No separate user data folders found in your home directory.")
+            msg = "No separate cache directories found." if cache_only else "No separate user data folders found in your home directory."
+            no_data = Gtk.Label(label=msg)
             no_data.set_xalign(0.0)
             no_data.get_style_context().add_class("dim-label")
             list_box.pack_start(no_data, False, False, 4)
@@ -1677,14 +1911,13 @@ class ConfirmDeleteDialog(Gtk.Dialog):
         frame.add(scrolled)
         content.pack_start(frame, True, True, 0)
 
-        # Options
         opts_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.chk_trash = Gtk.CheckButton(label="Move user data folders to Trash instead of permanently deleting (recoverable)")
         self.chk_trash.set_active(False)
         opts_box.pack_start(self.chk_trash, False, False, 0)
 
         self.chk_autoremove: Optional[Gtk.CheckButton] = None
-        if any(a.source == "apt" for a in selected_apps):
+        if uninstallable and any(a.source == "apt" for a in uninstallable):
             self.chk_autoremove = Gtk.CheckButton(
                 label="Also purge unused APT dependencies (apt-get autoremove --purge)"
             )
@@ -1693,20 +1926,26 @@ class ConfirmDeleteDialog(Gtk.Dialog):
 
         content.pack_start(opts_box, False, False, 0)
 
-        # Summary footer
         self.total_lbl = Gtk.Label()
         self.total_lbl.set_xalign(0.0)
         content.pack_start(self.total_lbl, False, False, 0)
-        self._update_total_label()
 
-        # Buttons: Cancel is default & focused for safety
         cancel_btn = self.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        confirm_label = "Run Dry-Run Simulation" if dry_run else "Delete Selected"
+        if dry_run:
+            confirm_label = "Run Dry-Run Simulation"
+        elif cache_only:
+            confirm_label = "Sweep Selected Caches"
+        elif data_only:
+            confirm_label = "Wipe Selected Data"
+        else:
+            confirm_label = "Delete Selected"
+
         del_btn = self.add_button(confirm_label, Gtk.ResponseType.ACCEPT)
         if not dry_run:
             del_btn.get_style_context().add_class("destructive-action")
         self.del_btn = del_btn
 
+        self._update_total_label()
         self.set_default_response(Gtk.ResponseType.CANCEL)
         cancel_btn.grab_focus()
         self.show_all()
@@ -1758,7 +1997,7 @@ class ProgressDialog(Gtk.Dialog):
 
     def __init__(self, parent: Gtk.Window, title: str) -> None:
         super().__init__(title=title, transient_for=parent, modal=True)
-        self.set_default_size(640, 380)
+        self.set_default_size(660, 400)
         self.set_deletable(False)
 
         content = self.get_content_area()
@@ -1808,6 +2047,179 @@ class ProgressDialog(Gtk.Dialog):
         self.close_btn.grab_focus()
 
 
+class FeaturesDialog(Gtk.Dialog):
+    """In-app searchable catalog of all features with one-click action buttons."""
+
+    def __init__(self, parent: "AppDeleterWindow") -> None:
+        super().__init__(title=f"All Features - App & Data Deleter v{APP_VERSION}", transient_for=parent, modal=True)
+        self.set_default_size(780, 580)
+        self.parent_win = parent
+
+        content = self.get_content_area()
+        content.set_spacing(10)
+        content.set_border_width(14)
+
+        hdr = Gtk.Label()
+        hdr.set_markup(
+            f"<span size='large' weight='bold'>Complete Feature List ({len(APP_FEATURES_CATALOG)} Built-In Capabilities)</span>\n"
+            f"<span size='small' alpha='75%'>Everything included free with zero external pip dependencies. Use action buttons to jump straight to any feature.</span>"
+        )
+        hdr.set_xalign(0.0)
+        content.pack_start(hdr, False, False, 0)
+
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("Filter features by keyword (e.g. cache, flatpak, trash, theme, export)...")
+        self.search.connect("search-changed", lambda *_: self._render_rows())
+        content.pack_start(self.search, False, False, 0)
+
+        scrolled = Gtk.ScrolledWindow()
+        scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scrolled.set_vexpand(True)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.list_box.set_border_width(4)
+        scrolled.add(self.list_box)
+        content.pack_start(scrolled, True, True, 0)
+
+        close_btn = self.add_button("Close", Gtk.ResponseType.CLOSE)
+        close_btn.grab_focus()
+        self._render_rows()
+        self.show_all()
+
+    def _render_rows(self) -> None:
+        for child in self.list_box.get_children():
+            self.list_box.remove(child)
+
+        q = self.search.get_text().strip().lower()
+        grouped: Dict[str, List[Tuple[str, str, str]]] = {}
+        for cat, title, desc, action in APP_FEATURES_CATALOG:
+            if q and q not in f"{cat} {title} {desc}".lower():
+                continue
+            grouped.setdefault(cat, []).append((title, desc, action))
+
+        for cat, entries in grouped.items():
+            cat_lbl = Gtk.Label()
+            cat_lbl.set_markup(f"<b>{GLib.markup_escape_text(cat)}</b>")
+            cat_lbl.set_xalign(0.0)
+            self.list_box.pack_start(cat_lbl, False, False, 4)
+
+            for title, desc, action in entries:
+                card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                card.get_style_context().add_class("inspector-card")
+                txt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                t_lbl = Gtk.Label()
+                t_lbl.set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
+                t_lbl.set_xalign(0.0)
+                d_lbl = Gtk.Label(label=desc)
+                d_lbl.set_xalign(0.0)
+                d_lbl.set_line_wrap(True)
+                d_lbl.get_style_context().add_class("dim-label")
+                txt_box.pack_start(t_lbl, False, False, 0)
+                txt_box.pack_start(d_lbl, False, False, 0)
+                card.pack_start(txt_box, True, True, 0)
+
+                if action != "none":
+                    act_btn = make_icon_button("Open / Run", "go-next-symbolic")
+                    act_btn.connect("clicked", lambda _b, act=action: self._trigger_action(act))
+                    card.pack_end(act_btn, False, False, 0)
+
+                self.list_box.pack_start(card, False, False, 0)
+
+        self.list_box.show_all()
+
+    def _trigger_action(self, action: str) -> None:
+        self.response(Gtk.ResponseType.CLOSE)
+        self.parent_win.trigger_feature_action(action)
+
+
+class CleanToolsDialog(Gtk.Dialog):
+    """Quick cleanup tools dialog (Cache Sweeper, Unused Flatpak Runtimes, APT Clean, Export)."""
+
+    def __init__(self, parent: "AppDeleterWindow") -> None:
+        super().__init__(title="Power Cleanup & Maintenance Tools", transient_for=parent, modal=True)
+        self.set_default_size(600, 440)
+        self.parent_win = parent
+
+        content = self.get_content_area()
+        content.set_spacing(10)
+        content.set_border_width(14)
+
+        hdr = Gtk.Label()
+        hdr.set_markup(
+            "<span size='large' weight='bold'>System &amp; App Cleanup Tools</span>\n"
+            "<span size='small' alpha='75%'>Every destructive tool asks for confirmation first and respects Dry Run mode.</span>"
+        )
+        hdr.set_xalign(0.0)
+        content.pack_start(hdr, False, False, 0)
+
+        tools = [
+            (
+                "Sweep All App Caches Only",
+                "Open the Caches view and select apps whose cache folders should be cleared without uninstalling.",
+                "edit-clear-all-symbolic",
+                "Open Caches",
+                lambda: self._run_and_close("mode:caches"),
+            ),
+            (
+                "Find Orphan & Leftover App Data",
+                "Scan ~/.var/app, ~/snap, and ~/.local/share/applications for leftovers from removed apps.",
+                "edit-find-symbolic",
+                "View Leftovers",
+                lambda: self._run_and_close("mode:leftover"),
+            ),
+            (
+                "Clean Unused Flatpak Runtimes",
+                "Run 'flatpak uninstall --unused' preview and remove orphaned runtimes/SDKs after confirmation.",
+                "system-software-update-symbolic",
+                "Clean Runtimes",
+                lambda: self._run_and_close("tool:flatpak_unused"),
+            ),
+            (
+                "APT Autoremove & Package Cache Clean",
+                "Purge unused APT dependencies (autoremove --purge) and clear cached .deb files (apt-get clean).",
+                "utilities-terminal-symbolic",
+                "Run APT Clean",
+                lambda: self._run_and_close("tool:apt_clean"),
+            ),
+            (
+                "Export Disk & App Audit Report",
+                "Export all discovered apps, sizes, and detected data directories to JSON, CSV, or Markdown.",
+                "document-save-symbolic",
+                "Export Report",
+                lambda: self._run_and_close("tool:export"),
+            ),
+        ]
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for title, desc, icon_name, btn_lbl, handler in tools:
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            card.get_style_context().add_class("inspector-card")
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t = Gtk.Label()
+            t.set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
+            t.set_xalign(0.0)
+            d = Gtk.Label(label=desc)
+            d.set_xalign(0.0)
+            d.set_line_wrap(True)
+            d.get_style_context().add_class("dim-label")
+            tbox.pack_start(t, False, False, 0)
+            tbox.pack_start(d, False, False, 0)
+            card.pack_start(tbox, True, True, 0)
+
+            btn = make_icon_button(btn_lbl, icon_name)
+            btn.connect("clicked", lambda _b, fn=handler: fn())
+            card.pack_end(btn, False, False, 0)
+            box.pack_start(card, False, False, 0)
+
+        content.pack_start(box, True, True, 0)
+        close_btn = self.add_button("Close", Gtk.ResponseType.CLOSE)
+        close_btn.grab_focus()
+        self.show_all()
+
+    def _run_and_close(self, action: str) -> None:
+        self.response(Gtk.ResponseType.CLOSE)
+        self.parent_win.trigger_feature_action(action)
+
+
 class AppDeleterWindow(Gtk.Window):
     COL_KEY = 0
     COL_SELECTED = 1
@@ -1823,18 +2235,29 @@ class AppDeleterWindow(Gtk.Window):
 
     MODE_APPS = "apps"
     MODE_ALL_APT = "all_apt"
+    MODE_CACHES = "caches"
     MODE_LEFTOVER = "leftover"
 
-    def __init__(self, start_all: bool = False, dry_run: bool = False) -> None:
+    def __init__(self, start_all: bool = False, dry_run: bool = False, theme_override: str = "") -> None:
         super().__init__(title="App & Data Deleter")
-        self.set_default_size(1080, 640)
+        self.set_default_size(1220, 690)
         self.set_position(Gtk.WindowPosition.CENTER)
+
+        self.settings = load_settings()
+        if theme_override in ("light", "dark"):
+            self.theme_mode = theme_override
+        else:
+            self.theme_mode = str(self.settings.get("theme", "light"))
+            if self.theme_mode not in ("light", "dark"):
+                self.theme_mode = "light"
 
         self.dry_run = dry_run
         self.mode = self.MODE_ALL_APT if start_all else self.MODE_APPS
         self.source_filter = "all"
+        self.hide_system = False
+        self.show_inspector = bool(self.settings.get("show_inspector", True))
         self.icon_resolver = IconResolver()
-        for win_icon in ("user-trash-full", "system-software-install", "applications-other"):
+        for win_icon in ("io.github.ahmedbakr78.LinuxAppDeleter", "user-trash-full", "system-software-install"):
             if self.icon_resolver.theme.has_icon(win_icon):
                 self.set_icon_name(win_icon)
                 break
@@ -1843,34 +2266,76 @@ class AppDeleterWindow(Gtk.Window):
         self.apps_by_key: Dict[str, AppEntry] = {}
         self.checked_keys: Set[str] = set()
         self.size_cache: Dict[str, int] = {}
+        self._css_provider: Optional[Gtk.CssProvider] = None
         self._scan_gen = 0
         self._closing = False
+        self._syncing_theme_buttons = False
 
         self.connect("destroy", self._on_destroy)
         self._build_ui()
-        self._apply_css()
+        self._apply_theme(self.theme_mode, persist=False)
         self.refresh_apps()
 
     def _on_destroy(self, *_args: object) -> None:
         self._closing = True
 
-    def _apply_css(self) -> None:
-        css = b"""
-        .dry-run-badge {
-            background-color: #e5a50a;
-            color: #000000;
-            border-radius: 4px;
-            padding: 2px 8px;
-            font-weight: bold;
-        }
-        """
+    def _apply_theme(self, mode: str, persist: bool = True) -> None:
+        self.theme_mode = "dark" if mode == "dark" else "light"
+        is_dark = self.theme_mode == "dark"
+
+        gtk_settings = Gtk.Settings.get_default()
+        if gtk_settings is not None:
+            gtk_settings.set_property("gtk-application-prefer-dark-theme", is_dark)
+
+        screen = Gdk.Screen.get_default()
+        if self._css_provider is not None and screen is not None:
+            Gtk.StyleContext.remove_provider_for_screen(screen, self._css_provider)
+
         provider = Gtk.CssProvider()
-        provider.load_from_data(css)
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(),
-            provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
-        )
+        provider.load_from_data(DARK_THEME_CSS if is_dark else LIGHT_THEME_CSS)
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen,
+                provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_USER,
+            )
+        self._css_provider = provider
+
+        self._syncing_theme_buttons = True
+        if is_dark:
+            self.btn_theme_dark.set_active(True)
+        else:
+            self.btn_theme_light.set_active(True)
+        self._syncing_theme_buttons = False
+
+        if persist:
+            self.settings["theme"] = self.theme_mode
+            save_settings(self.settings)
+
+        # Re-render row markup colors for crisp contrast in the active theme
+        if self.apps:
+            treeiter = self.store.get_iter_first()
+            while treeiter is not None:
+                key = self.store.get_value(treeiter, self.COL_KEY)
+                app = self.apps_by_key.get(key)
+                if app:
+                    self.store.set_value(treeiter, self.COL_NAME_MARKUP, self._format_row_markup(app))
+                treeiter = self.store.iter_next(treeiter)
+            self._update_inspector()
+
+    def _format_row_markup(self, app: AppEntry) -> str:
+        esc_name = GLib.markup_escape_text(app.name)
+        esc_id = GLib.markup_escape_text(app.pkg_id)
+        sys_color = "#f59e0b" if self.theme_mode == "dark" else "#b45309"
+        if app.is_system:
+            return (
+                f"<b>{esc_name}</b> "
+                f"<span size='small' foreground='{sys_color}' weight='bold'>[system]</span> "
+                f"<span size='small' alpha='70%'>{esc_id}</span>"
+            )
+        if app.name.lower() != app.pkg_id.lower():
+            return f"<b>{esc_name}</b> <span size='small' alpha='70%'>({esc_id})</span>"
+        return f"<b>{esc_name}</b>"
 
     def _build_ui(self) -> None:
         self.header = Gtk.HeaderBar(title="App & Data Deleter")
@@ -1889,7 +2354,11 @@ class AppDeleterWindow(Gtk.Window):
         self.btn_mode_all_apt.set_mode(False)
         self.btn_mode_all_apt.set_tooltip_text("Include manually installed CLI & system APT packages")
 
-        self.btn_mode_leftover = Gtk.RadioButton.new_with_label_from_widget(self.btn_mode_apps, "Leftover Data")
+        self.btn_mode_caches = Gtk.RadioButton.new_with_label_from_widget(self.btn_mode_apps, "Caches")
+        self.btn_mode_caches.set_mode(False)
+        self.btn_mode_caches.set_tooltip_text("Sweep only app caches without uninstalling apps")
+
+        self.btn_mode_leftover = Gtk.RadioButton.new_with_label_from_widget(self.btn_mode_apps, "Leftovers")
         self.btn_mode_leftover.set_mode(False)
         self.btn_mode_leftover.set_tooltip_text("Orphan app folders & broken launchers from uninstalled apps")
 
@@ -1900,28 +2369,74 @@ class AppDeleterWindow(Gtk.Window):
 
         self.btn_mode_apps.connect("toggled", self._on_mode_changed)
         self.btn_mode_all_apt.connect("toggled", self._on_mode_changed)
+        self.btn_mode_caches.connect("toggled", self._on_mode_changed)
         self.btn_mode_leftover.connect("toggled", self._on_mode_changed)
 
         mode_box.pack_start(self.btn_mode_apps, False, False, 0)
         mode_box.pack_start(self.btn_mode_all_apt, False, False, 0)
+        mode_box.pack_start(self.btn_mode_caches, False, False, 0)
         mode_box.pack_start(self.btn_mode_leftover, False, False, 0)
         self.header.pack_start(mode_box)
 
-        # Right controls
+        # Right HeaderBar controls
         refresh_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
-        refresh_btn.set_tooltip_text("Rescan apps & data (F5)")
+        refresh_btn.set_tooltip_text("Rescan apps, data paths & sizes (F5)")
         refresh_btn.connect("clicked", lambda *_: self.refresh_apps())
         self.header.pack_end(refresh_btn)
 
+        # Light / Dark Theme Switcher
+        theme_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        theme_box.get_style_context().add_class("linked")
+        self.btn_theme_light = Gtk.RadioButton.new_with_label(None, "Light")
+        self.btn_theme_light.set_mode(False)
+        self.btn_theme_light.set_image(Gtk.Image.new_from_icon_name("weather-clear-symbolic", Gtk.IconSize.BUTTON))
+        self.btn_theme_light.set_always_show_image(True)
+        self.btn_theme_light.set_tooltip_text("White / Light Mode")
+
+        self.btn_theme_dark = Gtk.RadioButton.new_with_label_from_widget(self.btn_theme_light, "Dark")
+        self.btn_theme_dark.set_mode(False)
+        self.btn_theme_dark.set_image(Gtk.Image.new_from_icon_name("weather-clear-night-symbolic", Gtk.IconSize.BUTTON))
+        self.btn_theme_dark.set_always_show_image(True)
+        self.btn_theme_dark.set_tooltip_text("Dark Mode")
+
+        self.btn_theme_light.connect("toggled", self._on_theme_toggled)
+        theme_box.pack_start(self.btn_theme_light, False, False, 0)
+        theme_box.pack_start(self.btn_theme_dark, False, False, 0)
+        self.header.pack_end(theme_box)
+
+        # Dry Run live toggle
+        self.dry_btn = Gtk.ToggleButton(label="Dry Run")
+        self.dry_btn.set_image(Gtk.Image.new_from_icon_name("system-run-symbolic", Gtk.IconSize.BUTTON))
+        self.dry_btn.set_always_show_image(True)
+        self.dry_btn.set_active(self.dry_run)
         if self.dry_run:
-            badge = Gtk.Label(label="DRY RUN")
-            badge.get_style_context().add_class("dry-run-badge")
-            self.header.pack_end(badge)
+            self.dry_btn.get_style_context().add_class("dry-run-active")
+        self.dry_btn.set_tooltip_text("Simulate deletions safely without modifying anything")
+        self.dry_btn.connect("toggled", self._on_dry_run_toggled)
+        self.header.pack_end(self.dry_btn)
+
+        # Inspector toggle
+        self.inspector_btn = Gtk.ToggleButton(label="Inspector")
+        self.inspector_btn.set_image(Gtk.Image.new_from_icon_name("document-properties-symbolic", Gtk.IconSize.BUTTON))
+        self.inspector_btn.set_always_show_image(True)
+        self.inspector_btn.set_active(self.show_inspector)
+        self.inspector_btn.set_tooltip_text("Toggle app & data details side panel")
+        self.inspector_btn.connect("toggled", self._on_inspector_toggled)
+        self.header.pack_end(self.inspector_btn)
+
+        # Tools & Features buttons
+        self.tools_btn = make_icon_button("Tools", "edit-clear-all-symbolic", "Cleanup & audit tools")
+        self.tools_btn.connect("clicked", lambda *_: self._open_tools_dialog())
+        self.header.pack_end(self.tools_btn)
+
+        self.features_btn = make_icon_button("Features", "view-list-symbolic", "Browse all built-in features")
+        self.features_btn.connect("clicked", lambda *_: self._open_features_dialog())
+        self.header.pack_end(self.features_btn)
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(vbox)
 
-        # Search + Source filter + Multi-select bar
+        # Search + Filters + Multi-select toolbar
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         bar.set_border_width(8)
 
@@ -1932,16 +2447,29 @@ class AppDeleterWindow(Gtk.Window):
 
         sel_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         sel_box.get_style_context().add_class("linked")
-        self.btn_select_all = Gtk.Button(label="Select All")
-        self.btn_select_all.set_tooltip_text("Check all visible non-system apps (Ctrl+A)")
+        self.btn_select_all = make_icon_button("Select All", "edit-select-all-symbolic", "Check all visible non-system apps (Ctrl+A)")
         self.btn_select_all.connect("clicked", lambda *_: self._select_all_visible())
-        self.btn_clear_sel = Gtk.Button(label="Clear")
-        self.btn_clear_sel.set_tooltip_text("Uncheck all selected apps")
+        self.btn_clear_sel = make_icon_button("Clear", "edit-clear-symbolic", "Uncheck all selected apps")
         self.btn_clear_sel.set_sensitive(False)
         self.btn_clear_sel.connect("clicked", lambda *_: self._clear_checked())
         sel_box.pack_start(self.btn_select_all, False, False, 0)
         sel_box.pack_start(self.btn_clear_sel, False, False, 0)
         bar.pack_end(sel_box, False, False, 0)
+
+        self.hide_sys_btn = Gtk.ToggleButton(label="Hide System")
+        self.hide_sys_btn.set_tooltip_text("Hide [system] core OS & runtime packages")
+        self.hide_sys_btn.connect("toggled", self._on_hide_sys_toggled)
+        bar.pack_end(self.hide_sys_btn, False, False, 0)
+
+        self.sort_combo = Gtk.ComboBoxText()
+        self.sort_combo.append("name_asc", "Sort: Name (A-Z)")
+        self.sort_combo.append("data_desc", "Sort: Largest Data")
+        self.sort_combo.append("app_desc", "Sort: Largest App")
+        self.sort_combo.append("sel_desc", "Sort: Checked First")
+        self.sort_combo.append("src_asc", "Sort: Source")
+        self.sort_combo.set_active_id("name_asc")
+        self.sort_combo.connect("changed", self._on_sort_combo_changed)
+        bar.pack_end(self.sort_combo, False, False, 0)
 
         self.source_combo = Gtk.ComboBoxText()
         self.source_combo.append("all", "All Sources")
@@ -1954,6 +2482,14 @@ class AppDeleterWindow(Gtk.Window):
         bar.pack_end(self.source_combo, False, False, 0)
 
         vbox.pack_start(bar, False, False, 0)
+
+        # Stats Dashboard Strip
+        stats_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        stats_box.get_style_context().add_class("stats-strip")
+        self.stats_label = Gtk.Label(label="Scanning applications and disk usage...")
+        self.stats_label.set_xalign(0.0)
+        stats_box.pack_start(self.stats_label, True, True, 0)
+        vbox.pack_start(stats_box, False, False, 0)
 
         # TreeView model chain
         self.store = Gtk.ListStore(
@@ -1985,21 +2521,20 @@ class AppDeleterWindow(Gtk.Window):
         sel.set_mode(Gtk.SelectionMode.MULTIPLE)
         sel.connect("changed", self._on_selection_changed)
 
-        # Multi-select checkbox column
+        # Clean zero-emoji Select column header
         toggle_ren = Gtk.CellRendererToggle()
         toggle_ren.set_activatable(True)
         toggle_ren.connect("toggled", self._on_cell_toggled)
-        col_sel = Gtk.TreeViewColumn("✓", toggle_ren, active=self.COL_SELECTED)
+        col_sel = Gtk.TreeViewColumn("Select", toggle_ren, active=self.COL_SELECTED)
         col_sel.set_sort_column_id(self.COL_SELECTED)
         col_sel.set_alignment(0.5)
-        col_sel.set_min_width(42)
+        col_sel.set_min_width(58)
         self.tree.append_column(col_sel)
 
-        # App column
         col_app = Gtk.TreeViewColumn("Application")
         col_app.set_expand(True)
         col_app.set_resizable(True)
-        col_app.set_min_width(250)
+        col_app.set_min_width(240)
         col_app.set_sort_column_id(self.COL_NAME_SORT)
 
         pix_ren = Gtk.CellRendererPixbuf()
@@ -2013,40 +2548,63 @@ class AppDeleterWindow(Gtk.Window):
         col_app.add_attribute(txt_ren, "markup", self.COL_NAME_MARKUP)
         self.tree.append_column(col_app)
 
-        self.tree.append_column(self._make_col("Source", self.COL_SOURCE, self.COL_SOURCE, 0.0, 125))
-        self.tree.append_column(self._make_col("App Size", self.COL_APP_SIZE_TEXT, self.COL_APP_SIZE_VAL, 1.0, 95))
-        self.tree.append_column(self._make_col("Data Size", self.COL_DATA_SIZE_TEXT, self.COL_DATA_SIZE_VAL, 1.0, 105))
+        self.tree.append_column(self._make_col("Source", self.COL_SOURCE, self.COL_SOURCE, 0.0, 120))
+        self.tree.append_column(self._make_col("App Size", self.COL_APP_SIZE_TEXT, self.COL_APP_SIZE_VAL, 1.0, 90))
+        self.tree.append_column(self._make_col("Data Size", self.COL_DATA_SIZE_TEXT, self.COL_DATA_SIZE_VAL, 1.0, 95))
 
-        col_data = self._make_col("Detected Data Paths", self.COL_DATA_PREVIEW, self.COL_DATA_PREVIEW, 0.0, 260, ellipsize=True)
+        col_data = self._make_col("Detected Data Paths", self.COL_DATA_PREVIEW, self.COL_DATA_PREVIEW, 0.0, 230, ellipsize=True)
         col_data.set_expand(True)
         self.tree.append_column(col_data)
 
         self.scrolled = Gtk.ScrolledWindow()
         self.scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.scrolled.add(self.tree)
-        vbox.pack_start(self.scrolled, True, True, 0)
 
-        # Action bar
+        # Collapsible Inspector Side Panel
+        self.inspector_scroll = Gtk.ScrolledWindow()
+        self.inspector_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.inspector_scroll.set_size_request(330, -1)
+        self.inspector_scroll.get_style_context().add_class("inspector-pane")
+
+        self.inspector_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.inspector_box.set_border_width(12)
+        self.inspector_scroll.add(self.inspector_box)
+
+        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.paned.pack1(self.scrolled, True, True)
+        self.paned.pack2(self.inspector_scroll, False, False)
+        vbox.pack_start(self.paned, True, True, 0)
+
+        # Bottom ActionBar
         action_bar = Gtk.ActionBar()
-        self.status_label = Gtk.Label(label="Select one or more apps to delete (double-click or click Delete)")
+        self.status_label = Gtk.Label(label="Check multiple apps (or click/Space) to delete with their data")
         self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.status_label.set_xalign(0.0)
         action_bar.pack_start(self.status_label)
 
-        self.open_data_btn = Gtk.Button(label="Open Data Folder")
-        self.open_data_btn.set_sensitive(False)
-        self.open_data_btn.set_tooltip_text("Open the first detected user data folder in your file manager")
-        self.open_data_btn.connect("clicked", lambda *_: self._open_selected_data_folder())
-        action_bar.pack_end(self.open_data_btn)
-
-        self.delete_btn = Gtk.Button(label="Delete App + Data...")
+        self.delete_btn = make_icon_button("Delete App + Data...", "user-trash-symbolic", "Delete selected apps and user data (asks confirmation)")
         self.delete_btn.get_style_context().add_class("destructive-action")
         self.delete_btn.set_sensitive(False)
         self.delete_btn.connect("clicked", lambda *_: self.confirm_and_delete_selected())
         action_bar.pack_end(self.delete_btn)
 
+        self.sweep_cache_btn = make_icon_button("Sweep Cache...", "edit-clear-all-symbolic", "Clear only cache directories for selected apps")
+        self.sweep_cache_btn.set_sensitive(False)
+        self.sweep_cache_btn.connect("clicked", lambda *_: self.confirm_and_sweep_caches())
+        action_bar.pack_end(self.sweep_cache_btn)
+
+        self.open_data_btn = make_icon_button("Open Folder", "folder-open-symbolic", "Open the first detected user data folder")
+        self.open_data_btn.set_sensitive(False)
+        self.open_data_btn.connect("clicked", lambda *_: self._open_selected_data_folder())
+        action_bar.pack_end(self.open_data_btn)
+
+        self.export_btn = make_icon_button("Export", "document-save-symbolic", "Export disk & app report (JSON/CSV/Markdown)")
+        self.export_btn.connect("clicked", lambda *_: self._export_report())
+        action_bar.pack_end(self.export_btn)
+
         vbox.pack_end(action_bar, False, False, 0)
         self.connect("key-press-event", self._on_key_press)
+        self.inspector_scroll.set_visible(self.show_inspector)
 
     def _make_col(
         self,
@@ -2067,6 +2625,47 @@ class AppDeleterWindow(Gtk.Window):
         col.set_min_width(width)
         col.set_alignment(align)
         return col
+
+    def _on_theme_toggled(self, _btn: Gtk.RadioButton) -> None:
+        if self._syncing_theme_buttons:
+            return
+        mode = "light" if self.btn_theme_light.get_active() else "dark"
+        self._apply_theme(mode, persist=True)
+
+    def _on_dry_run_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self.dry_run = btn.get_active()
+        ctx = btn.get_style_context()
+        if self.dry_run:
+            ctx.add_class("dry-run-active")
+        else:
+            ctx.remove_class("dry-run-active")
+        self._update_subtitle()
+
+    def _on_inspector_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self.show_inspector = btn.get_active()
+        self.inspector_scroll.set_visible(self.show_inspector)
+        self.settings["show_inspector"] = self.show_inspector
+        save_settings(self.settings)
+        if self.show_inspector:
+            self._update_inspector()
+
+    def _on_hide_sys_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self.hide_system = btn.get_active()
+        self.filter_model.refilter()
+        self._update_subtitle()
+        self._update_stats_strip()
+
+    def _on_sort_combo_changed(self, combo: Gtk.ComboBoxText) -> None:
+        sid = combo.get_active_id() or "name_asc"
+        mapping = {
+            "name_asc": (self.COL_NAME_SORT, Gtk.SortType.ASCENDING),
+            "data_desc": (self.COL_DATA_SIZE_VAL, Gtk.SortType.DESCENDING),
+            "app_desc": (self.COL_APP_SIZE_VAL, Gtk.SortType.DESCENDING),
+            "sel_desc": (self.COL_SELECTED, Gtk.SortType.DESCENDING),
+            "src_asc": (self.COL_SOURCE, Gtk.SortType.ASCENDING),
+        }
+        col_id, order = mapping.get(sid, (self.COL_NAME_SORT, Gtk.SortType.ASCENDING))
+        self.sort_model.set_sort_column_id(col_id, order)
 
     def _on_key_press(self, _w: Gtk.Widget, event: Gdk.EventKey) -> bool:
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
@@ -2096,28 +2695,53 @@ class AppDeleterWindow(Gtk.Window):
             new_mode = self.MODE_APPS
         elif self.btn_mode_all_apt.get_active():
             new_mode = self.MODE_ALL_APT
+        elif self.btn_mode_caches.get_active():
+            new_mode = self.MODE_CACHES
         else:
             new_mode = self.MODE_LEFTOVER
 
         if new_mode != self.mode:
             self.mode = new_mode
             self.source_combo.set_sensitive(self.mode != self.MODE_LEFTOVER)
+            self._refresh_store_mode_values()
             self.filter_model.refilter()
+            if self.mode == self.MODE_CACHES:
+                self.sort_combo.set_active_id("data_desc")
             self._update_subtitle()
+            self._update_stats_strip()
+            self._update_selection_ui()
+
+    def _refresh_store_mode_values(self) -> None:
+        """Update displayed Data Size column to show Cache Size when in Caches mode."""
+        treeiter = self.store.get_iter_first()
+        while treeiter is not None:
+            key = self.store.get_value(treeiter, self.COL_KEY)
+            app = self.apps_by_key.get(key)
+            if app:
+                sz = app.total_cache_bytes if self.mode == self.MODE_CACHES else app.total_data_bytes
+                self.store.set_value(treeiter, self.COL_DATA_SIZE_TEXT, format_bytes(sz) if sz is not None else "...")
+                self.store.set_value(treeiter, self.COL_DATA_SIZE_VAL, sz if sz is not None else -1)
+                self.store.set_value(treeiter, self.COL_DATA_PREVIEW, self._format_data_preview(app))
+            treeiter = self.store.iter_next(treeiter)
 
     def _on_source_combo_changed(self, combo: Gtk.ComboBoxText) -> None:
         self.source_filter = combo.get_active_id() or "all"
         self.filter_model.refilter()
         self._update_subtitle()
+        self._update_stats_strip()
 
     def _on_filter_changed(self, _entry: Gtk.SearchEntry) -> None:
         self.filter_model.refilter()
         self._update_subtitle()
+        self._update_stats_strip()
 
     def _filter_visible_func(self, model: Gtk.TreeModel, treeiter: Gtk.TreeIter, _data: object) -> bool:
         key = model.get_value(treeiter, self.COL_KEY)
         app = self.apps_by_key.get(key)
         if not app:
+            return False
+
+        if self.hide_system and app.is_system:
             return False
 
         if self.mode == self.MODE_APPS:
@@ -2128,6 +2752,11 @@ class AppDeleterWindow(Gtk.Window):
         elif self.mode == self.MODE_ALL_APT:
             if app.source != "apt" or not (app.is_manual_apt or app.is_desktop_app):
                 return False
+        elif self.mode == self.MODE_CACHES:
+            if not app.cache_paths:
+                return False
+            if self.source_filter != "all" and app.source != self.source_filter:
+                return False
         elif self.mode == self.MODE_LEFTOVER:
             if app.source != "leftover":
                 return False
@@ -2135,21 +2764,14 @@ class AppDeleterWindow(Gtk.Window):
         query = self.search_entry.get_text().strip().lower()
         if not query:
             return True
-
-        haystack = " ".join([
-            app.name.lower(),
-            app.pkg_id.lower(),
-            app.summary.lower(),
-            app.source_label.lower(),
-            *(format_home_path(d.path).lower() for d in app.data_paths),
-        ])
-        return query in haystack
+        return query in app.search_blob
 
     def _format_data_preview(self, app: AppEntry) -> str:
-        if not app.data_paths:
+        items = app.cache_paths if self.mode == self.MODE_CACHES else app.data_paths
+        if not items:
             return "/etc (apt purge)" if app.source == "apt" else "None detected"
-        names = [format_home_path(d.path) for d in app.data_paths[:2]]
-        extra = f" (+{len(app.data_paths) - 2} more)" if len(app.data_paths) > 2 else ""
+        names = [format_home_path(d.path) for d in items[:2]]
+        extra = f" (+{len(items) - 2} more)" if len(items) > 2 else ""
         return ", ".join(names) + extra
 
     def refresh_apps(self) -> None:
@@ -2157,28 +2779,17 @@ class AppDeleterWindow(Gtk.Window):
         gen = self._scan_gen
         self.size_cache.clear()
 
+        t0 = time.monotonic()
         self.apps = discover_apps(self.icon_resolver)
+        self._discover_ms = int((time.monotonic() - t0) * 1000)
         self.apps_by_key = {a.key: a for a in self.apps}
         self.checked_keys.intersection_update(self.apps_by_key.keys())
 
         self.store.clear()
         for app in self.apps:
-            esc_name = GLib.markup_escape_text(app.name)
-            esc_id = GLib.markup_escape_text(app.pkg_id)
-            if app.is_system:
-                markup = (
-                    f"<b>{esc_name}</b> "
-                    f"<span size='small' foreground='#e5a50a'>[system]</span> "
-                    f"<span size='small' alpha='65%'>{esc_id}</span>"
-                )
-            elif app.name.lower() != app.pkg_id.lower():
-                markup = f"<b>{esc_name}</b> <span size='small' alpha='65%'>({esc_id})</span>"
-            else:
-                markup = f"<b>{esc_name}</b>"
-
             pix = self.icon_resolver.get_pixbuf(app.icon_name, 22)
             app_sz_txt = format_bytes(app.app_size_bytes) if app.app_size_bytes > 0 else "-"
-            data_sz = app.total_data_bytes
+            data_sz = app.total_cache_bytes if self.mode == self.MODE_CACHES else app.total_data_bytes
             data_sz_txt = format_bytes(data_sz) if data_sz is not None else "..."
             data_sz_val = data_sz if data_sz is not None else -1
 
@@ -2186,7 +2797,7 @@ class AppDeleterWindow(Gtk.Window):
                 app.key,
                 app.key in self.checked_keys,
                 pix,
-                markup,
+                self._format_row_markup(app),
                 app.name.lower(),
                 app.source_label,
                 app_sz_txt,
@@ -2197,45 +2808,75 @@ class AppDeleterWindow(Gtk.Window):
             ])
 
         self._update_subtitle()
+        self._update_stats_strip()
         self._update_selection_ui()
         self._start_background_size_scan(gen)
 
     def _start_background_size_scan(self, gen: int) -> None:
-        """Compute user data folder sizes asynchronously without blocking GTK."""
-        targets = [a for a in self.apps if a.data_paths]
+        """Scan user data & cache sizes asynchronously across 4 worker threads."""
+        targets = [a for a in self.apps if a.data_paths or a.cache_paths]
+        cache_lock = threading.Lock()
 
-        def worker() -> None:
-            for app in targets:
+        def scan_one(app: AppEntry) -> Tuple[str, int, int]:
+            if self._closing or gen != self._scan_gen:
+                return app.key, 0, 0
+            all_items = list(app.data_paths) + list(app.cache_paths)
+            for item in all_items:
                 if self._closing or gen != self._scan_gen:
-                    return
-                total = 0
-                for item in app.data_paths:
+                    return app.key, 0, 0
+                if item.size_bytes is None:
+                    with cache_lock:
+                        cached = self.size_cache.get(item.path)
+                    if cached is None:
+                        cached = compute_path_size(item.path)
+                        with cache_lock:
+                            self.size_cache[item.path] = cached
+                    item.size_bytes = cached
+            data_total = sum((d.size_bytes or 0) for d in app.data_paths)
+            cache_total = sum((c.size_bytes or 0) for c in app.cache_paths)
+            return app.key, data_total, cache_total
+
+        def coordinator() -> None:
+            pending_updates: Dict[str, Tuple[int, int]] = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(scan_one, app) for app in targets]
+                for fut in concurrent.futures.as_completed(futures):
                     if self._closing or gen != self._scan_gen:
                         return
-                    if item.size_bytes is None:
-                        cached = self.size_cache.get(item.path)
-                        if cached is None:
-                            cached = compute_path_size(item.path)
-                            self.size_cache[item.path] = cached
-                        item.size_bytes = cached
-                    total += item.size_bytes
-                GLib.idle_add(self._apply_data_size_update, gen, app.key, total)
+                    try:
+                        key, dtotal, ctotal = fut.result()
+                    except Exception:
+                        continue
+                    pending_updates[key] = (dtotal, ctotal)
+                    if len(pending_updates) >= 12:
+                        batch = dict(pending_updates)
+                        pending_updates.clear()
+                        GLib.idle_add(self._apply_batch_size_updates, gen, batch)
+            if pending_updates and not self._closing and gen == self._scan_gen:
+                GLib.idle_add(self._apply_batch_size_updates, gen, pending_updates)
 
-        t = threading.Thread(target=worker, daemon=True)
-        t.start()
+        threading.Thread(target=coordinator, daemon=True).start()
 
-    def _apply_data_size_update(self, gen: int, key: str, total_bytes: int) -> bool:
+    def _apply_batch_size_updates(self, gen: int, updates: Dict[str, Tuple[int, int]]) -> bool:
         if self._closing or gen != self._scan_gen:
             return False
         treeiter = self.store.get_iter_first()
+        touched_checked = False
         while treeiter is not None:
-            if self.store.get_value(treeiter, self.COL_KEY) == key:
-                self.store.set_value(treeiter, self.COL_DATA_SIZE_TEXT, format_bytes(total_bytes))
-                self.store.set_value(treeiter, self.COL_DATA_SIZE_VAL, total_bytes)
-                break
+            key = self.store.get_value(treeiter, self.COL_KEY)
+            if key in updates:
+                dtotal, ctotal = updates[key]
+                shown = ctotal if self.mode == self.MODE_CACHES else dtotal
+                self.store.set_value(treeiter, self.COL_DATA_SIZE_TEXT, format_bytes(shown))
+                self.store.set_value(treeiter, self.COL_DATA_SIZE_VAL, shown)
+                if key in self.checked_keys:
+                    touched_checked = True
             treeiter = self.store.iter_next(treeiter)
-        if key in self.checked_keys:
+        self._update_stats_strip()
+        if touched_checked:
             self._update_selection_ui()
+        if self.show_inspector:
+            self._update_inspector()
         return False
 
     def _update_subtitle(self) -> None:
@@ -2243,15 +2884,40 @@ class AppDeleterWindow(Gtk.Window):
         mode_noun = {
             self.MODE_APPS: "desktop apps",
             self.MODE_ALL_APT: "APT packages",
+            self.MODE_CACHES: "apps with cache",
             self.MODE_LEFTOVER: "leftover items",
         }[self.mode]
-        checked_n = len(self.checked_keys)
-        if checked_n:
-            self.header.set_subtitle(f"{visible} {mode_noun} · {checked_n} checked")
-        else:
-            self.header.set_subtitle(f"{visible} {mode_noun}")
+        parts = [f"{visible} {mode_noun}"]
+        if self.checked_keys:
+            parts.append(f"{len(self.checked_keys)} checked")
+        if self.dry_run:
+            parts.append("DRY RUN")
+        self.header.set_subtitle(" · ".join(parts))
 
-    def _on_cell_toggled(self, _cell: Gtk.CellRendererToggle, path_str: str) -> None:
+    def _update_stats_strip(self) -> None:
+        vis_apps: List[AppEntry] = []
+        treeiter = self.filter_model.get_iter_first()
+        while treeiter is not None:
+            key = self.filter_model.get_value(treeiter, self.COL_KEY)
+            app = self.apps_by_key.get(key)
+            if app:
+                vis_apps.append(app)
+            treeiter = self.filter_model.iter_next(treeiter)
+
+        app_sum = sum(a.app_size_bytes for a in vis_apps)
+        if self.mode == self.MODE_CACHES:
+            known_d = [a.total_cache_bytes for a in vis_apps if a.total_cache_bytes is not None]
+            data_lbl = "Caches"
+        else:
+            known_d = [a.total_data_bytes for a in vis_apps if a.total_data_bytes is not None]
+            data_lbl = "User Data"
+        data_txt = format_bytes(sum(known_d)) if len(known_d) == len(vis_apps) else f"{format_bytes(sum(known_d))} (scanning...)"
+        scan_ms = getattr(self, "_discover_ms", 0)
+        self.stats_label.set_text(
+            f"Visible: {len(vis_apps)} items  |  Apps Footprint: {format_bytes(app_sum)}  |  {data_lbl}: {data_txt}  |  Scan: {scan_ms} ms"
+        )
+
+    def _on_cell_toggled(self, _cell: Optional[Gtk.CellRendererToggle], path_str: str) -> None:
         sort_iter = self.sort_model.get_iter_from_string(path_str)
         if not sort_iter:
             return
@@ -2302,7 +2968,7 @@ class AppDeleterWindow(Gtk.Window):
         self._update_subtitle()
         self._update_selection_ui()
         if added == 0 and skipped_sys > 0:
-            self.status_label.set_text("Only [system] packages are visible — check them individually if needed")
+            self.status_label.set_text("Only [system] packages are visible - check them individually if needed")
 
     def _clear_checked(self) -> None:
         self.checked_keys.clear()
@@ -2335,6 +3001,8 @@ class AppDeleterWindow(Gtk.Window):
 
     def _on_selection_changed(self, _sel: Gtk.TreeSelection) -> None:
         self._update_selection_ui()
+        if self.show_inspector:
+            self._update_inspector()
 
     def _update_selection_ui(self) -> None:
         checked = [a for a in self.apps if a.key in self.checked_keys]
@@ -2343,7 +3011,13 @@ class AppDeleterWindow(Gtk.Window):
 
         self.btn_clear_sel.set_sensitive(len(checked) > 0)
         self.delete_btn.set_sensitive(len(targets) > 0)
-        if checked:
+
+        has_caches = any(bool(a.cache_paths) for a in targets)
+        self.sweep_cache_btn.set_sensitive(has_caches)
+
+        if self.mode == self.MODE_CACHES:
+            self.delete_btn.set_label(f"Sweep Caches ({len(targets)})..." if len(targets) > 1 else "Sweep Cache...")
+        elif checked:
             self.delete_btn.set_label(f"Delete Selected ({len(checked)})...")
         elif len(highlighted) > 1:
             self.delete_btn.set_label(f"Delete Selected ({len(highlighted)})...")
@@ -2376,6 +3050,152 @@ class AppDeleterWindow(Gtk.Window):
                 f"{prefix}: {len(targets)} apps · Apps: {format_bytes(app_total)} · Data: {data_txt}"
             )
 
+    def _update_inspector(self) -> None:
+        for child in self.inspector_box.get_children():
+            self.inspector_box.remove(child)
+
+        highlighted = self._get_highlighted_apps()
+        targets = highlighted if highlighted else self._get_selected_apps()
+        if not targets:
+            empty = Gtk.Label(label="Select any application row to inspect its files, data folders, caches, and running status.")
+            empty.set_line_wrap(True)
+            empty.set_xalign(0.0)
+            empty.get_style_context().add_class("dim-label")
+            self.inspector_box.pack_start(empty, False, False, 0)
+            self.inspector_box.show_all()
+            return
+
+        app = targets[0]
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        pix = self.icon_resolver.get_pixbuf(app.icon_name, 40)
+        if pix:
+            top.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        name_lbl = Gtk.Label()
+        name_lbl.set_markup(f"<span size='large' weight='bold'>{GLib.markup_escape_text(app.name)}</span>")
+        name_lbl.set_xalign(0.0)
+        name_lbl.set_line_wrap(True)
+        sub_lbl = Gtk.Label(label=f"{app.source_label} · {app.pkg_id}")
+        sub_lbl.set_xalign(0.0)
+        sub_lbl.set_line_wrap(True)
+        sub_lbl.get_style_context().add_class("dim-label")
+        title_box.pack_start(name_lbl, False, False, 0)
+        title_box.pack_start(sub_lbl, False, False, 0)
+        top.pack_start(title_box, True, True, 0)
+        self.inspector_box.pack_start(top, False, False, 0)
+
+        if app.summary:
+            sum_lbl = Gtk.Label(label=app.summary)
+            sum_lbl.set_xalign(0.0)
+            sum_lbl.set_line_wrap(True)
+            self.inspector_box.pack_start(sum_lbl, False, False, 0)
+
+        # Size summary card
+        sz_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        sz_card.get_style_context().add_class("inspector-card")
+        dsz = app.total_data_bytes
+        csz = app.total_cache_bytes
+        total_fp = app.app_size_bytes + (dsz or 0)
+        for k_txt, v_txt in (
+            ("Application Size", format_bytes(app.app_size_bytes)),
+            ("User Data Size", format_bytes(dsz)),
+            ("Cache Size", format_bytes(csz)),
+            ("Total Footprint", format_bytes(total_fp)),
+        ):
+            r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            kl = Gtk.Label(label=k_txt)
+            kl.set_xalign(0.0)
+            vl = Gtk.Label()
+            vl.set_markup(f"<b>{GLib.markup_escape_text(v_txt)}</b>")
+            vl.set_xalign(1.0)
+            r.pack_start(kl, True, True, 0)
+            r.pack_end(vl, False, False, 0)
+            sz_card.pack_start(r, False, False, 0)
+        self.inspector_box.pack_start(sz_card, False, False, 0)
+
+        # Running process status
+        pids = find_running_pids_for_apps([app])
+        if pids:
+            run_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            run_card.get_style_context().add_class("inspector-card")
+            rlbl = Gtk.Label()
+            rlbl.set_markup(f"<b>Running:</b> {len(pids)} process(es)")
+            rlbl.set_xalign(0.0)
+            stop_btn = make_icon_button("Stop App", "process-stop-symbolic")
+            stop_btn.connect("clicked", lambda *_: self._stop_running_app(app, pids))
+            run_card.pack_start(rlbl, True, True, 0)
+            run_card.pack_end(stop_btn, False, False, 0)
+            self.inspector_box.pack_start(run_card, False, False, 0)
+
+        # Quick single-app action buttons
+        act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        if app.data_paths and app.source != "leftover":
+            wipe_btn = make_icon_button("Wipe Data Only", "edit-clear-symbolic", "Delete user data while keeping app installed")
+            wipe_btn.connect("clicked", lambda *_: self._confirm_custom([app], data_only=True))
+            act_row.pack_start(wipe_btn, True, True, 0)
+        if app.cache_paths:
+            sc_btn = make_icon_button("Sweep Cache", "edit-clear-all-symbolic", "Delete only caches for this app")
+            sc_btn.connect("clicked", lambda *_: self._confirm_custom([app], cache_only=True))
+            act_row.pack_start(sc_btn, True, True, 0)
+        if act_row.get_children():
+            self.inspector_box.pack_start(act_row, False, False, 0)
+
+        # Detected paths list
+        all_paths = list(app.app_files) + list(app.data_paths)
+        if all_paths:
+            phdr = Gtk.Label()
+            phdr.set_markup(f"<b>Detected Paths ({len(all_paths)})</b>")
+            phdr.set_xalign(0.0)
+            self.inspector_box.pack_start(phdr, False, False, 2)
+
+            for item in all_paths:
+                pcard = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                pcard.get_style_context().add_class("inspector-card")
+                ptxt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                pl = Gtk.Label()
+                pl.set_markup(f"<b>{GLib.markup_escape_text(format_home_path(item.path))}</b>")
+                pl.set_xalign(0.0)
+                pl.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+                meta = Gtk.Label(label=f"{item.category} · {format_bytes(item.size_bytes)}")
+                meta.set_xalign(0.0)
+                meta.get_style_context().add_class("dim-label")
+                ptxt.pack_start(pl, False, False, 0)
+                ptxt.pack_start(meta, False, False, 0)
+                pcard.pack_start(ptxt, True, True, 0)
+
+                open_p = Gtk.Button.new_from_icon_name("folder-open-symbolic", Gtk.IconSize.BUTTON)
+                open_p.set_tooltip_text("Open folder in file manager")
+                open_p.connect("clicked", lambda _b, path=item.path: self._open_path(path))
+                pcard.pack_end(open_p, False, False, 0)
+                self.inspector_box.pack_start(pcard, False, False, 0)
+
+        self.inspector_box.show_all()
+
+    def _stop_running_app(self, app: AppEntry, pids: Sequence[Tuple[int, str]]) -> None:
+        dlg = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text=f'Stop running "{app.name}" processes?',
+        )
+        dlg.format_secondary_text(f"Send SIGTERM to {len(pids)} running process(es)?")
+        cancel_b = dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        stop_b = dlg.add_button("Stop (SIGTERM)", Gtk.ResponseType.ACCEPT)
+        stop_b.get_style_context().add_class("destructive-action")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        cancel_b.grab_focus()
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.ACCEPT:
+            for pid, _lbl in pids:
+                if not self.dry_run:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+            GLib.timeout_add(400, lambda: (self._update_inspector(), False)[1])
+
     def _on_query_tooltip(
         self,
         tree: Gtk.TreeView,
@@ -2401,7 +3221,7 @@ class AppDeleterWindow(Gtk.Window):
         if app.data_paths:
             lines.append("Data paths:")
             for d in app.data_paths[:6]:
-                lines.append(f"  • {format_home_path(d.path)} ({format_bytes(d.size_bytes)})")
+                lines.append(f"  - {format_home_path(d.path)} ({format_bytes(d.size_bytes)})")
             if len(app.data_paths) > 6:
                 lines.append(f"  ...and {len(app.data_paths) - 6} more")
         tooltip.set_text("\n".join(lines))
@@ -2413,35 +3233,266 @@ class AppDeleterWindow(Gtk.Window):
             if row_iter:
                 key = self.sort_model.get_value(row_iter, self.COL_KEY)
                 if key not in self.checked_keys:
-                    self._on_cell_toggled(None, path.to_string())  # type: ignore[arg-type]
+                    self._on_cell_toggled(None, path.to_string())
                     return
         self.confirm_and_delete_selected()
+
+    def _open_path(self, path: str) -> None:
+        target = path if os.path.isdir(path) else os.path.dirname(path)
+        if os.path.isdir(target):
+            subprocess.Popen(["xdg-open", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _open_selected_data_folder(self) -> None:
         sel = self._get_selected_apps()
         if len(sel) != 1:
             return
         for d in (sel[0].data_paths or sel[0].app_files):
-            target = d.path if os.path.isdir(d.path) else os.path.dirname(d.path)
-            if os.path.isdir(target):
-                subprocess.Popen(["xdg-open", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(d.path):
+                self._open_path(d.path)
                 return
+
+    def _open_features_dialog(self) -> None:
+        dlg = FeaturesDialog(self)
+        dlg.run()
+        dlg.destroy()
+
+    def _open_tools_dialog(self) -> None:
+        dlg = CleanToolsDialog(self)
+        dlg.run()
+        dlg.destroy()
+
+    def trigger_feature_action(self, action: str) -> None:
+        if action.startswith("mode:"):
+            parts = action.split(":")
+            m = parts[1]
+            src = parts[2] if len(parts) > 2 else "all"
+            if m == self.MODE_APPS:
+                self.btn_mode_apps.set_active(True)
+            elif m == self.MODE_ALL_APT:
+                self.btn_mode_all_apt.set_active(True)
+            elif m == self.MODE_CACHES:
+                self.btn_mode_caches.set_active(True)
+            elif m == self.MODE_LEFTOVER:
+                self.btn_mode_leftover.set_active(True)
+            if src != "all" and self.source_combo.get_sensitive():
+                self.source_combo.set_active_id(src)
+        elif action == "action:select_all":
+            self._select_all_visible()
+        elif action == "action:toggle_system":
+            self.hide_sys_btn.set_active(not self.hide_sys_btn.get_active())
+        elif action == "action:toggle_dry":
+            self.dry_btn.set_active(not self.dry_btn.get_active())
+        elif action == "action:toggle_theme":
+            self._apply_theme("dark" if self.theme_mode == "light" else "light", persist=True)
+        elif action == "action:toggle_inspector":
+            self.inspector_btn.set_active(not self.inspector_btn.get_active())
+        elif action == "action:refresh":
+            self.refresh_apps()
+        elif action == "tool:flatpak_unused":
+            self._clean_unused_flatpak_runtimes()
+        elif action == "tool:apt_clean":
+            self._clean_apt_maintenance()
+        elif action == "tool:export":
+            self._export_report()
+
+    def _clean_unused_flatpak_runtimes(self) -> None:
+        if not shutil.which("flatpak"):
+            self._show_info("Flatpak Not Found", "Flatpak is not installed on this system.")
+            return
+        dlg = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text="Remove unused Flatpak runtimes and extensions?",
+        )
+        note = "Runs: flatpak uninstall --unused -y --noninteractive"
+        if self.dry_run:
+            note = "[DRY RUN] Would simulate: flatpak uninstall --unused -y --noninteractive"
+        dlg.format_secondary_text(note)
+        cancel_b = dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ok_b = dlg.add_button("Run Cleanup", Gtk.ResponseType.ACCEPT)
+        if not self.dry_run:
+            ok_b.get_style_context().add_class("destructive-action")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        cancel_b.grab_focus()
+        resp = dlg.run()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.ACCEPT:
+            return
+
+        prog = ProgressDialog(self, "Cleaning Unused Flatpak Runtimes...")
+
+        def worker() -> None:
+            for inst in ("--system", "--user"):
+                cmd = ["flatpak", "uninstall", "--unused", "-y", "--noninteractive", inst]
+                if self.dry_run:
+                    GLib.idle_add(prog.log, f"[DRY RUN] $ {' '.join(cmd)}")
+                else:
+                    GLib.idle_add(prog.log, f"$ {' '.join(cmd)}")
+                    p = subprocess.run(cmd, capture_output=True, text=True)
+                    if p.stdout.strip():
+                        GLib.idle_add(prog.log, p.stdout.strip())
+                    if p.stderr.strip():
+                        GLib.idle_add(prog.log, p.stderr.strip())
+            GLib.idle_add(self._on_execution_finished, prog, "Flatpak unused runtime check complete.")
+
+        threading.Thread(target=worker, daemon=True).start()
+        prog.run()
+        prog.destroy()
+
+    def _clean_apt_maintenance(self) -> None:
+        if not shutil.which("apt-get"):
+            self._show_info("APT Not Found", "apt-get is not installed on this system.")
+            return
+        dlg = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text="Purge unused APT dependencies and clean APT cache?",
+        )
+        note = "Runs via pkexec: apt-get autoremove --purge -y && apt-get clean"
+        if self.dry_run:
+            note = "[DRY RUN] Would simulate: apt-get autoremove --purge -y && apt-get clean"
+        dlg.format_secondary_text(note)
+        cancel_b = dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ok_b = dlg.add_button("Run APT Clean", Gtk.ResponseType.ACCEPT)
+        if not self.dry_run:
+            ok_b.get_style_context().add_class("destructive-action")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        cancel_b.grab_focus()
+        resp = dlg.run()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.ACCEPT:
+            return
+
+        prog = ProgressDialog(self, "APT Maintenance Cleanup...")
+
+        def worker() -> None:
+            if self.dry_run:
+                GLib.idle_add(prog.log, "[DRY RUN] (pkexec) # DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y")
+                GLib.idle_add(prog.log, "[DRY RUN] (pkexec) # apt-get clean")
+                GLib.idle_add(self._on_execution_finished, prog, "Dry-run APT maintenance complete.")
+                return
+            script_path = None
+            try:
+                with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as tf:
+                    tf.write("#!/usr/bin/env bash\nset -e\nDEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y\napt-get clean\n")
+                    script_path = tf.name
+                os.chmod(script_path, 0o644)
+                proc = subprocess.Popen(["pkexec", "/bin/bash", script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                assert proc.stdout is not None
+                for ln in proc.stdout:
+                    GLib.idle_add(prog.log, ln.rstrip("\n"))
+                rc = proc.wait()
+                msg = "APT cleanup complete." if rc == 0 else f"APT cleanup exited with code {rc}."
+            except Exception as exc:
+                msg = f"APT cleanup failed: {exc}"
+            finally:
+                if script_path and os.path.exists(script_path):
+                    try:
+                        os.unlink(script_path)
+                    except OSError:
+                        pass
+            GLib.idle_add(self._on_execution_finished, prog, msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+        prog.run()
+        prog.destroy()
+
+    def _export_report(self) -> None:
+        chooser = Gtk.FileChooserDialog(
+            title="Export App & Disk Audit Report",
+            parent=self,
+            action=Gtk.FileChooserAction.SAVE,
+        )
+        chooser.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        chooser.add_button("Save Report", Gtk.ResponseType.ACCEPT)
+        chooser.set_do_overwrite_confirmation(True)
+        chooser.set_current_name("linux-app-deleter-report.json")
+
+        for label, pat in (("JSON Report (*.json)", "*.json"), ("CSV Table (*.csv)", "*.csv"), ("Markdown Summary (*.md)", "*.md")):
+            flt = Gtk.FileFilter()
+            flt.set_name(label)
+            flt.add_pattern(pat)
+            chooser.add_filter(flt)
+
+        resp = chooser.run()
+        filename = chooser.get_filename() if resp == Gtk.ResponseType.ACCEPT else None
+        chooser.destroy()
+        if not filename:
+            return
+
+        rows = []
+        for a in self.apps:
+            rows.append({
+                "name": a.name,
+                "pkg_id": a.pkg_id,
+                "source": a.source_label,
+                "is_system": a.is_system,
+                "app_size_bytes": a.app_size_bytes,
+                "data_size_bytes": a.total_data_bytes or 0,
+                "cache_size_bytes": a.total_cache_bytes or 0,
+                "data_paths": [format_home_path(d.path) for d in a.data_paths],
+            })
+
+        try:
+            low = filename.lower()
+            if low.endswith(".csv"):
+                with open(filename, "w", newline="", encoding="utf-8") as fh:
+                    w = csv.writer(fh)
+                    w.writerow(["Name", "Package ID", "Source", "System", "App Bytes", "Data Bytes", "Cache Bytes", "Data Paths"])
+                    for r in rows:
+                        w.writerow([r["name"], r["pkg_id"], r["source"], r["is_system"], r["app_size_bytes"], r["data_size_bytes"], r["cache_size_bytes"], "; ".join(r["data_paths"])])
+            elif low.endswith(".md"):
+                with open(filename, "w", encoding="utf-8") as fh:
+                    fh.write("# Linux App & Data Deleter Audit Report\n\n")
+                    fh.write("| Application | Source | App Size | Data Size | Paths |\n")
+                    fh.write("| :--- | :--- | ---: | ---: | :--- |\n")
+                    for r in rows:
+                        fh.write(f"| {r['name']} | {r['source']} | {format_bytes(r['app_size_bytes'])} | {format_bytes(r['data_size_bytes'])} | {', '.join(r['data_paths'])} |\n")
+            else:
+                with open(filename, "w", encoding="utf-8") as fh:
+                    json.dump(rows, fh, indent=2)
+            self._show_info("Export Complete", f"Saved {len(rows)} entries to:\n{filename}")
+        except OSError as exc:
+            self._show_info("Export Failed", str(exc))
+
+    def _show_info(self, title: str, message: str) -> None:
+        dlg = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK,
+            text=title,
+        )
+        dlg.format_secondary_text(message)
+        dlg.run()
+        dlg.destroy()
+
+    def confirm_and_sweep_caches(self) -> None:
+        selected = self._get_selected_apps()
+        if selected:
+            self._confirm_custom(selected, cache_only=True)
 
     def confirm_and_delete_selected(self) -> None:
         selected = self._get_selected_apps()
         if not selected:
             return
+        if self.mode == self.MODE_CACHES:
+            self._confirm_custom(selected, cache_only=True)
+        else:
+            self._confirm_custom(selected, cache_only=False, data_only=False)
 
-        running_pids = find_running_pids_for_apps(selected)
-        dialog = ConfirmDeleteDialog(self, selected, running_pids, self.dry_run)
+    def _confirm_custom(self, selected: Sequence[AppEntry], cache_only: bool = False, data_only: bool = False) -> None:
+        running_pids = [] if cache_only else find_running_pids_for_apps(selected)
+        dialog = ConfirmDeleteDialog(self, selected, running_pids, self.dry_run, cache_only=cache_only, data_only=data_only)
         resp = dialog.run()
         plan = dialog.get_plan() if resp == Gtk.ResponseType.ACCEPT else None
         dialog.destroy()
-
-        if not plan:
-            return
-
-        self._execute_plan(plan, running_pids)
+        if plan:
+            self._execute_plan(plan, running_pids)
 
     def _execute_plan(self, plan: Dict[str, object], running_pids: Sequence[Tuple[int, str]]) -> None:
         uninstall_apps: List[AppEntry] = plan["uninstall_apps"]  # type: ignore[assignment]
@@ -2452,7 +3503,7 @@ class AppDeleterWindow(Gtk.Window):
 
         prog = ProgressDialog(
             self,
-            "Dry Run Simulation" if self.dry_run else "Deleting Apps & Data...",
+            "Dry Run Simulation" if self.dry_run else "Executing Cleanup...",
         )
 
         def ui_log(msg: str) -> None:
@@ -2464,7 +3515,6 @@ class AppDeleterWindow(Gtk.Window):
         def run_worker() -> None:
             errors: List[str] = []
 
-            # 1. Stop running processes if requested
             if stop_running and running_pids:
                 ui_status("Closing running processes...", 0.1)
                 for pid, label in running_pids:
@@ -2481,15 +3531,13 @@ class AppDeleterWindow(Gtk.Window):
                 if not self.dry_run:
                     time.sleep(0.8)
 
-            # 2. Group data items by owning app
             selected_paths_by_app: Dict[str, Set[str]] = {}
             for app, item in delete_items:
                 selected_paths_by_app.setdefault(app.key, set()).add(item.path)
 
-            # 3. Uninstall Flatpaks
             flatpaks = [a for a in uninstall_apps if a.source == "flatpak"]
-            for idx, app in enumerate(flatpaks):
-                ui_status(f"Uninstalling Flatpak: {app.name}...", 0.2)
+            for app in flatpaks:
+                ui_status(f"Uninstalling Flatpak: {app.name}...", 0.25)
                 if not VALID_FLATPAK_ID_RE.match(app.pkg_id):
                     errors.append(f"Skipped invalid Flatpak ID: {app.pkg_id}")
                     continue
@@ -2513,7 +3561,6 @@ class AppDeleterWindow(Gtk.Window):
                         ui_log(f"ERROR: {err}")
                         errors.append(f"Flatpak {app.name}: {err}")
 
-            # 4. Prepare privileged batch for Snap + APT
             priv_cmds: List[str] = []
             snaps = [a for a in uninstall_apps if a.source == "snap"]
             for app in snaps:
@@ -2535,7 +3582,6 @@ class AppDeleterWindow(Gtk.Window):
                 if autoremove:
                     priv_cmds.append("DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y")
 
-            # If trashing user data for snaps, move ~/snap/<pkg> to Trash BEFORE `snap remove --purge` removes it.
             if use_trash:
                 for app, item in delete_items:
                     if app.source == "snap" and item.category == "Snap Data":
@@ -2577,23 +3623,19 @@ class AppDeleterWindow(Gtk.Window):
                             except OSError:
                                 pass
 
-            # 5. Remove AppImage / local app files if selected for uninstall
             deleted_any_desktop = False
-            local_apps_to_remove = [a for a in uninstall_apps if a.source == "appimage"]
-            for app in local_apps_to_remove:
+            for app in [a for a in uninstall_apps if a.source == "appimage"]:
                 ui_status(f"Removing {app.name} files...", 0.75)
                 for fitem in app.app_files:
                     if fitem.category in ("Launcher", "Broken Launcher"):
                         deleted_any_desktop = True
                     _delete_user_path(fitem.path, use_trash=use_trash, dry_run=self.dry_run, log_fn=ui_log, errors=errors)
 
-            # 6. Delete remaining checked user-space data/config/cache paths as normal user
             ui_status("Removing user data, configuration & files...", 0.85)
             for app, item in delete_items:
                 if app.source == "snap" and item.category == "Snap Data" and use_trash:
-                    continue  # Already trashed above
+                    continue
                 if app.source == "flatpak" and item.category == "Sandbox Data" and not use_trash and app in flatpaks:
-                    # flatpak uninstall --delete-data removes it; clean up only if still present
                     if not self.dry_run and not os.path.lexists(item.path):
                         ui_log(f"Removed by Flatpak: {format_home_path(item.path)}")
                         continue
@@ -2607,11 +3649,11 @@ class AppDeleterWindow(Gtk.Window):
                     subprocess.run(["update-desktop-database", local_apps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
             if self.dry_run:
-                summary = "Dry-run complete — no files or packages were modified."
+                summary = "Dry-run complete - no files or packages were modified."
             elif errors:
                 summary = f"Finished with {len(errors)} error(s). Review the log above."
             else:
-                summary = "All selected apps and data were deleted successfully."
+                summary = "Cleanup completed successfully."
 
             GLib.idle_add(self._on_execution_finished, prog, summary)
 
@@ -2630,7 +3672,7 @@ def _delete_user_path(
     path: str,
     use_trash: bool,
     dry_run: bool,
-    log_fn,
+    log_fn: Callable[[str], None],
     errors: List[str],
 ) -> None:
     pretty = format_home_path(path)
@@ -2674,7 +3716,8 @@ def main() -> None:
     GLib.set_application_name("App & Data Deleter")
     start_all = os.environ.get("APP_DELETER_START_ALL") == "1"
     dry_run = os.environ.get("APP_DELETER_DRY_RUN") == "1"
-    win = AppDeleterWindow(start_all=start_all, dry_run=dry_run)
+    theme_override = os.environ.get("APP_DELETER_THEME", "")
+    win = AppDeleterWindow(start_all=start_all, dry_run=dry_run, theme_override=theme_override)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     Gtk.main()

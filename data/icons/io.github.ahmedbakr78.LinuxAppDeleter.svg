@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#f43f5e"/>
+    </linearGradient>
+    <linearGradient id="bin" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" stroke="url(#ring)" stroke-width="5"/>
+  <!-- App Window Card -->
+  <rect x="24" y="24" width="80" height="58" rx="10" fill="#0b1120" stroke="#334155" stroke-width="2"/>
+  <circle cx="35" cy="34" r="3.5" fill="#f43f5e"/>
+  <circle cx="46" cy="34" r="3.5" fill="#f59e0b"/>
+  <circle cx="57" cy="34" r="3.5" fill="#22c55e"/>
+  <!-- Checked App Rows -->
+  <rect x="32" y="45" width="12" height="12" rx="3" fill="#38bdf8"/>
+  <path d="M35 51 L37.5 53.5 L41.5 48.5" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="50" y="47" width="44" height="7" rx="3.5" fill="#e2e8f0" fill-opacity="0.9"/>
+  <rect x="32" y="63" width="12" height="12" rx="3" fill="#38bdf8"/>
+  <path d="M35 69 L37.5 71.5 L41.5 66.5" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="50" y="65" width="34" height="7" rx="3.5" fill="#94a3b8" fill-opacity="0.8"/>
+  <!-- Trash Can Badge -->
+  <g transform="translate(66, 60)">
+    <circle cx="24" cy="24" r="24" fill="#0f172a"/>
+    <rect x="12" y="16" width="24" height="22" rx="4" fill="url(#bin)"/>
+    <rect x="9" y="12" width="30" height="4" rx="2" fill="#fda4af"/>
+    <rect x="19" y="8" width="10" height="4" rx="1.5" fill="#fda4af"/>
+    <line x1="19" y1="21" x2="19" y2="33" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    <line x1="24" y1="21" x2="24" y2="33" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    <line x1="29" y1="21" x2="29" y2="33" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

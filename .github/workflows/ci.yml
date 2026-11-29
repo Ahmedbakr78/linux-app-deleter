@@ -17,12 +17,19 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 zenity xvfb shellcheck
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 zenity xvfb shellcheck desktop-file-utils appstream
 
       - name: Run ShellCheck and Bash syntax checks
         run: |
-          bash -n delete-app.sh install.sh
-          shellcheck -S warning delete-app.sh install.sh
+          bash -n delete-app.sh install.sh packaging/build-deb.sh
+          shellcheck -S warning delete-app.sh install.sh packaging/build-deb.sh
+
+      - name: Validate desktop entry, AppStream metadata, and .deb build
+        run: |
+          desktop-file-validate data/io.github.ahmedbakr78.LinuxAppDeleter.desktop
+          appstreamcli validate --no-net data/io.github.ahmedbakr78.LinuxAppDeleter.metainfo.xml
+          ./packaging/build-deb.sh 2.0.0
+          dpkg-deb --info dist/linux-app-deleter_2.0.0_all.deb
 
       - name: Run test suite under Xvfb
         run: |

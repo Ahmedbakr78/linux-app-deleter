@@ -1,4 +1,4 @@
-"""Automated tests for delete-app.sh and install.sh."""
+"""Automated tests for delete-app.sh, install.sh, and packaging metadata."""
 
 import os
 import re
@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DELETE_SCRIPT = ROOT_DIR / "delete-app.sh"
 INSTALL_SCRIPT = ROOT_DIR / "install.sh"
+BUILD_DEB_SCRIPT = ROOT_DIR / "packaging" / "build-deb.sh"
 
 
 def load_embedded_module():
@@ -23,9 +24,9 @@ def load_embedded_module():
     return namespace
 
 
-class ShellAndCliTests(unittest.TestCase):
+class ShellAndPackagingTests(unittest.TestCase):
     def test_bash_syntax(self):
-        for script in (DELETE_SCRIPT, INSTALL_SCRIPT):
+        for script in (DELETE_SCRIPT, INSTALL_SCRIPT, BUILD_DEB_SCRIPT):
             res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"{script.name}: {res.stderr}")
 
@@ -42,23 +43,33 @@ class ShellAndCliTests(unittest.TestCase):
         self.assertIn("--hide-column=2", src)
         self.assertIn("--print-column=2", src)
 
+    def test_no_emoji_characters_in_ui_scripts(self):
+        # Ensure clean ASCII/text + GTK symbolic icons without emoji codepoints.
+        emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+        for path in (DELETE_SCRIPT, INSTALL_SCRIPT):
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(emoji_re.search(text), f"Emoji/symbol found in {path.name}")
+
     def test_install_uninstall_dry_home(self):
         with tempfile.TemporaryDirectory() as tmp_home:
             env = dict(os.environ, HOME=tmp_home)
             res_in = subprocess.run([str(INSTALL_SCRIPT)], env=env, capture_output=True, text=True)
             self.assertEqual(res_in.returncode, 0, res_in.stderr)
             bin_p = Path(tmp_home) / ".local" / "bin" / "delete-app"
-            desk_p = Path(tmp_home) / ".local" / "share" / "applications" / "app-deleter.desktop"
+            desk_p = Path(tmp_home) / ".local" / "share" / "applications" / "io.github.ahmedbakr78.LinuxAppDeleter.desktop"
+            icon_p = Path(tmp_home) / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "io.github.ahmedbakr78.LinuxAppDeleter.svg"
             self.assertTrue(bin_p.is_file())
             self.assertTrue(desk_p.is_file())
+            self.assertTrue(icon_p.is_file())
 
             res_un = subprocess.run([str(INSTALL_SCRIPT), "--uninstall"], env=env, capture_output=True, text=True)
             self.assertEqual(res_un.returncode, 0, res_un.stderr)
             self.assertFalse(bin_p.exists())
             self.assertFalse(desk_p.exists())
+            self.assertFalse(icon_p.exists())
 
 
-class SafetyAndCorrelationTests(unittest.TestCase):
+class SafetyAndEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mod = load_embedded_module()
@@ -74,6 +85,7 @@ class SafetyAndCorrelationTests(unittest.TestCase):
             "/usr/bin",
             home,
             os.path.join(home, ".config"),
+            os.path.join(home, ".config", "linux-app-deleter"),
             os.path.join(home, ".local"),
             os.path.join(home, ".local", "share"),
             os.path.join(home, ".local", "share", "applications"),
@@ -96,6 +108,7 @@ class SafetyAndCorrelationTests(unittest.TestCase):
 
         safe_paths = [
             os.path.join(home, ".var", "app", "com.example.App"),
+            os.path.join(home, ".var", "app", "com.example.App", "cache"),
             os.path.join(home, "snap", "firefox"),
             os.path.join(home, ".config", "obsidian"),
             os.path.join(home, ".config", "akregatorrc"),
@@ -105,6 +118,13 @@ class SafetyAndCorrelationTests(unittest.TestCase):
         ]
         for p in safe_paths:
             self.assertTrue(is_safe(p), f"Valid app/data path rejected: {p}")
+
+    def test_features_catalog_completeness(self):
+        catalog = self.mod["APP_FEATURES_CATALOG"]
+        self.assertGreaterEqual(len(catalog), 20)
+        for cat, title, desc, action in catalog:
+            self.assertTrue(cat and title and desc)
+            self.assertTrue(action == "none" or ":" in action)
 
     def test_format_and_parse_sizes(self):
         fmt = self.mod["format_bytes"]
@@ -125,7 +145,7 @@ class SafetyAndCorrelationTests(unittest.TestCase):
         base2, _full2 = extract('/bin/bash -c "~/Applications/Vicinae.AppImage toggle"')
         self.assertEqual(base2, "Vicinae.AppImage")
 
-    def test_generic_wmclass_and_reverse_dns_matching(self):
+    def test_cache_and_reverse_dns_correlation(self):
         home = self.mod["HOME"]
         AppEntry = self.mod["AppEntry"]
         attach = self.mod["attach_user_data_paths"]
@@ -133,16 +153,20 @@ class SafetyAndCorrelationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="appdel_corr_", dir=home) as tmp_base:
             cfg = Path(tmp_base) / ".config"
+            cache = Path(tmp_base) / ".cache"
             cfg.mkdir()
+            cache.mkdir()
             helium_dir = cfg / "net.imput.helium"
             helium_dir.mkdir()
+            helium_cache = cache / "helium"
+            helium_cache.mkdir()
             chrom_dir = cfg / "chromium"
             chrom_dir.mkdir()
             rc_file = cfg / "akregatorrc"
             rc_file.write_text("[General]\n", encoding="utf-8")
 
             fake_index = {
-                "helium": [(str(helium_dir), "Config")],
+                "helium": [(str(helium_dir), "Config"), (str(helium_cache), "Cache")],
                 "net.imput.helium": [(str(helium_dir), "Config")],
                 "chromium": [(str(chrom_dir), "Config")],
                 "akregator": [(str(rc_file), "Config")],
@@ -172,6 +196,7 @@ class SafetyAndCorrelationTests(unittest.TestCase):
             )
             attach([a_helium, a_akreg], fake_index)
             self.assertTrue(any(d.path == str(helium_dir) for d in a_helium.data_paths))
+            self.assertTrue(any(c.path == str(helium_cache) for c in a_helium.cache_paths))
             self.assertFalse(any(d.path == str(chrom_dir) for d in a_helium.data_paths))
             self.assertTrue(any(d.path == str(rc_file) for d in a_akreg.data_paths))
 
@@ -198,13 +223,20 @@ class SafetyAndCorrelationTests(unittest.TestCase):
         os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"),
         "Requires an active X11 or Wayland display",
     )
-    def test_gtk_multiselect_and_confirm_dialog(self):
+    def test_gtk_themes_multiselect_caches_and_dialogs(self):
         AppDeleterWindow = self.mod["AppDeleterWindow"]
         ConfirmDeleteDialog = self.mod["ConfirmDeleteDialog"]
+        FeaturesDialog = self.mod["FeaturesDialog"]
         Gtk = self.mod["Gtk"]
 
-        win = AppDeleterWindow(dry_run=True)
+        win = AppDeleterWindow(dry_run=True, theme_override="light")
         try:
+            self.assertEqual(win.theme_mode, "light")
+            win._apply_theme("dark", persist=False)
+            self.assertEqual(win.theme_mode, "dark")
+            win._apply_theme("light", persist=False)
+            self.assertEqual(win.theme_mode, "light")
+
             self.assertGreater(len(win.apps), 0)
             if win.sort_model.iter_n_children(None) >= 2:
                 win._on_cell_toggled(None, "0")
@@ -228,6 +260,14 @@ class SafetyAndCorrelationTests(unittest.TestCase):
                 self.assertEqual(len(win.checked_keys), 1)
                 win._toggle_highlighted_checks()
                 self.assertEqual(len(win.checked_keys), 0)
+
+            # Test Caches mode switching & Features dialog build
+            win.btn_mode_caches.set_active(True)
+            self.assertEqual(win.mode, win.MODE_CACHES)
+            win.btn_mode_apps.set_active(True)
+
+            fdlg = FeaturesDialog(win)
+            fdlg.destroy()
         finally:
             win.destroy()
 

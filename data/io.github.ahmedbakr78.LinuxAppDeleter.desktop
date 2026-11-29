@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=App & Data Deleter
+GenericName=Application & Data Uninstaller
+Comment=Uninstall Flatpak, Snap, APT, and AppImage apps with their user data, caches, and leftovers after confirmation
+Exec=delete-app
+Icon=io.github.ahmedbakr78.LinuxAppDeleter
+Terminal=false
+Categories=System;PackageManager;
+Keywords=uninstall;delete;remove;app;data;flatpak;snap;apt;appimage;cleanup;cache;
+StartupNotify=true
+StartupWMClass=delete-app

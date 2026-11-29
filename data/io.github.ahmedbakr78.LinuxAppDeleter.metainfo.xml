@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ahmedbakr78.LinuxAppDeleter</id>
+  <name>App &amp; Data Deleter</name>
+  <summary>Uninstall Linux apps together with their user data, caches, and leftovers</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.ahmedbakr78">
+    <name>Ahmedbakr78</name>
+  </developer>
+  <description>
+    <p>
+      Linux App &amp; Data Deleter is a fast, zero-dependency GTK 3 and Zenity desktop tool
+      that lets you inspect, multi-select, and cleanly uninstall applications across Flatpak,
+      Snap, APT (.deb), and AppImage / portable bundles together with their home-directory
+      configuration, data, caches, and launchers.
+    </p>
+    <ul>
+      <li>Parallel discovery across Flatpak, Snap, APT, AppImage, and leftover app data</li>
+      <li>Light (White) Mode and Dark Mode with persistent preferences</li>
+      <li>Multi-selector checkboxes, Cache Sweeper mode, Details Inspector, and Audit Export</li>
+      <li>Mandatory confirmation dialog with per-path checkboxes, recoverable Trash mode, and Dry-Run simulation</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.ahmedbakr78.LinuxAppDeleter.desktop</launchable>
+  <url type="homepage">https://ahmedbakr78.github.io/linux-app-deleter/</url>
+  <url type="bugtracker">https://github.com/Ahmedbakr78/linux-app-deleter/issues</url>
+  <url type="vcs-browser">https://github.com/Ahmedbakr78/linux-app-deleter</url>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="2.0.0" date="2026-11-29">
+      <description>
+        <p>Added Light and Dark themes, parallel discovery, 4-worker size scanning, Cache Sweeper mode, Details Inspector side panel, Cleanup Tools, In-App Features catalog, Audit Export, and native .deb packaging.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-11-28">
+      <description>
+        <p>Initial release with Flatpak, Snap, APT, AppImage, and Leftover Data engines, checkbox multi-selector, and confirmation modal.</p>
+      </description>
+    </release>
+  </releases>
+</component>

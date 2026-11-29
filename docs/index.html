@@ -1,226 +1,254 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Linux App &amp; Data Deleter — GUI Uninstaller for Flatpak, Snap, APT &amp; AppImage (.sh)</title>
-  <meta name="description" content="A single-file .sh GUI uninstaller for Linux desktops removing Flatpak, Snap, APT, and AppImage apps with user data, configs, caches, and leftover folders after confirmation.">
+  <title>Linux App &amp; Data Deleter — Fast GUI Uninstaller (.deb + .sh)</title>
+  <meta name="description" content="Ultra-fast GTK 3 and Zenity GUI uninstaller for Flatpak, Snap, APT, and AppImage with Light and Dark modes, Cache Sweeper, Inspector, 24 features, and native .deb install.">
   <style>
     :root {
       --bg: #070b14;
+      --bg-nav: rgba(7, 11, 20, 0.88);
       --bg-card: #111827;
       --bg-elevated: #172033;
-      --border: rgba(148, 163, 184, 0.16);
+      --bg-code: #050810;
+      --border: rgba(148, 163, 184, 0.18);
       --text: #f1f5f9;
       --muted: #94a3b8;
       --blue: #38bdf8;
-      --indigo: #818cf8;
-      --purple: #c084fc;
-      --red: #f43f5e;
-      --green: #22c55e;
+      --blue-btn: #2563eb;
+      --purple: #7c3aed;
+      --red: #e11d48;
+      --green: #16a34a;
       --amber: #f59e0b;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
       --radius: 14px;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-nav: rgba(255, 255, 255, 0.90);
+      --bg-card: #ffffff;
+      --bg-elevated: #f1f5f9;
+      --bg-code: #0f172a;
+      --border: rgba(15, 23, 42, 0.12);
+      --text: #0f172a;
+      --muted: #475569;
+      --blue: #0284c7;
+      --shadow: 0 18px 46px rgba(15, 23, 42, 0.12);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background:
-        radial-gradient(circle at 14% 8%, rgba(56, 189, 248, 0.13), transparent 36%),
-        radial-gradient(circle at 86% 18%, rgba(244, 63, 94, 0.11), transparent 38%),
-        radial-gradient(circle at 50% 80%, rgba(168, 85, 247, 0.08), transparent 42%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
       line-height: 1.65;
+      transition: background .2s ease, color .2s ease;
     }
 
     a { color: var(--blue); text-decoration: none; }
     a:hover { text-decoration: underline; }
     code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 
-    .container { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
+    .container { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
 
     /* Nav */
     header.nav {
       position: sticky; top: 0; z-index: 40;
       backdrop-filter: blur(12px);
-      background: rgba(7, 11, 20, 0.85);
+      background: var(--bg-nav);
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
       display: flex; align-items: center; justify-content: space-between;
-      height: 64px; gap: 16px;
+      min-height: 64px; gap: 14px; flex-wrap: wrap; padding: 8px 0;
     }
     .brand { font-weight: 800; font-size: 1.05rem; color: var(--text); display: flex; align-items: center; gap: 10px; }
-    .brand-dot { width: 11px; height: 11px; border-radius: 999px; background: linear-gradient(135deg, var(--blue), var(--red)); }
-    .nav-links { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 0.92rem; }
-    .nav-links a { color: var(--muted); }
+    .brand-dot { width: 11px; height: 11px; border-radius: 999px; background: linear-gradient(135deg, #38bdf8, #e11d48); }
+    .nav-links { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 0.91rem; }
+    .nav-links a { color: var(--muted); font-weight: 500; }
     .nav-links a:hover { color: var(--text); text-decoration: none; }
 
+    .theme-switch {
+      display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+      background: var(--bg-elevated);
+    }
+    .theme-switch button {
+      border: 0; background: transparent; color: var(--muted);
+      padding: 6px 12px; font-size: 0.82rem; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .theme-switch button.active {
+      background: var(--blue-btn); color: #ffffff;
+    }
+
     /* Hero */
-    .hero { padding: 60px 0 36px; text-align: center; }
+    .hero { padding: 54px 0 34px; text-align: center; }
     .pill {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 6px 14px; border-radius: 999px;
-      background: rgba(56, 189, 248, 0.11);
+      background: rgba(56, 189, 248, 0.12);
       border: 1px solid rgba(56, 189, 248, 0.35);
-      color: #7dd3fc; font-size: 0.85rem; font-weight: 600; margin-bottom: 18px;
+      color: var(--blue); font-size: 0.84rem; font-weight: 700; margin-bottom: 18px;
     }
     h1 {
-      font-size: clamp(2.1rem, 4.4vw, 3.45rem);
+      font-size: clamp(2.05rem, 4.3vw, 3.35rem);
       font-weight: 800; letter-spacing: -0.03em; line-height: 1.14; margin-bottom: 16px;
     }
     .gradient-text {
-      background: linear-gradient(90deg, #38bdf8, #a855f7, #fb7185);
+      background: linear-gradient(90deg, #0ea5e9, #7c3aed, #e11d48);
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
-    .hero p.lead {
-      max-width: 790px; margin: 0 auto 28px; color: var(--muted); font-size: 1.1rem;
-    }
-    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 26px; }
+    .hero p.lead { max-width: 800px; margin: 0 auto 26px; color: var(--muted); font-size: 1.08rem; }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px; }
     .btn {
       display: inline-flex; align-items: center; gap: 8px;
-      padding: 11px 20px; border-radius: 10px; font-weight: 600; font-size: 0.94rem;
-      border: 1px solid var(--border); cursor: pointer; transition: transform .12s, background .15s;
+      padding: 10px 18px; border-radius: 10px; font-weight: 650; font-size: 0.92rem;
+      border: 1px solid var(--border); cursor: pointer; transition: transform .12s, opacity .15s;
     }
     .btn:hover { transform: translateY(-1px); text-decoration: none; }
     .btn-primary { background: linear-gradient(135deg, #2563eb, #7c3aed); border-color: transparent; color: #fff; }
     .btn-secondary { background: var(--bg-elevated); color: var(--text); }
-    .btn-danger { background: #e11d48; border-color: transparent; color: #fff; }
+    .btn-danger { background: var(--red); border-color: transparent; color: #fff; }
     .btn-danger:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
     .btn-sm { padding: 6px 12px; font-size: 0.82rem; border-radius: 8px; }
 
+    .install-tabs { max-width: 820px; margin: 0 auto; text-align: left; }
+    .install-tab-bar { display: flex; gap: 8px; margin-bottom: 8px; justify-content: center; flex-wrap: wrap; }
     .install-box {
-      max-width: 780px; margin: 0 auto;
-      background: #050810; border: 1px solid var(--border); border-radius: 12px;
+      background: var(--bg-code); color: #e2e8f0; border: 1px solid var(--border); border-radius: 12px;
       display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 16px; gap: 12px; text-align: left;
+      padding: 12px 16px; gap: 12px;
     }
-    .install-box code { font-size: 0.86rem; color: #e2e8f0; overflow-x: auto; white-space: nowrap; }
+    .install-box code { font-size: 0.86rem; overflow-x: auto; white-space: nowrap; }
     .copy-btn {
-      background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border);
+      background: #1e293b; color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);
       padding: 6px 12px; border-radius: 8px; font-size: 0.82rem; font-weight: 600; cursor: pointer; flex-shrink: 0;
     }
 
-    section { padding: 48px 0; }
-    .section-title { font-size: 1.78rem; font-weight: 760; margin-bottom: 8px; letter-spacing: -0.02em; }
-    .section-sub { color: var(--muted); margin-bottom: 24px; }
+    section { padding: 44px 0; }
+    .section-title { font-size: 1.75rem; font-weight: 760; margin-bottom: 8px; letter-spacing: -0.02em; }
+    .section-sub { color: var(--muted); margin-bottom: 22px; }
 
     /* Interactive Demo Window */
     .demo-window {
-      background: #131926; border: 1px solid rgba(148, 163, 184, 0.24);
-      border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      position: relative;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; overflow: hidden; box-shadow: var(--shadow);
     }
     .demo-header {
-      background: #1a2132; padding: 10px 16px;
+      background: var(--bg-elevated); padding: 10px 16px;
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
       border-bottom: 1px solid var(--border);
     }
-    .seg { display: inline-flex; background: #0d1320; border-radius: 8px; padding: 2px; border: 1px solid var(--border); }
+    .seg { display: inline-flex; background: var(--bg); border-radius: 8px; padding: 2px; border: 1px solid var(--border); }
     .seg button {
       border: 0; background: transparent; color: var(--muted); padding: 5px 12px; border-radius: 6px;
-      font-size: 0.84rem; font-weight: 600; cursor: pointer;
+      font-size: 0.83rem; font-weight: 650; cursor: pointer;
     }
-    .seg button.active { background: #263147; color: var(--text); }
+    .seg button.active { background: var(--blue-btn); color: #ffffff; }
     .win-title { text-align: center; }
     .win-title strong { display: block; font-size: 0.92rem; }
     .win-title span { font-size: 0.76rem; color: var(--muted); }
     .badge-dry {
-      background: #e5a50a; color: #000; padding: 2px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;
+      background: #f59e0b; color: #000; padding: 3px 9px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;
     }
 
     .demo-toolbar {
-      padding: 10px 14px; border-bottom: 1px solid var(--border); background: #101624;
-      display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+      padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-card);
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
     }
     .demo-toolbar input {
-      flex: 1 1 240px; background: #0a0f1a; border: 1px solid var(--border); color: var(--text);
-      border-radius: 8px; padding: 8px 12px; font-size: 0.89rem; outline: none;
+      flex: 1 1 220px; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 7px 12px; font-size: 0.88rem; outline: none;
     }
-    .demo-toolbar input:focus { border-color: var(--blue); }
     .demo-toolbar select {
-      background: #0a0f1a; border: 1px solid var(--border); color: var(--text);
-      border-radius: 8px; padding: 8px 10px; font-size: 0.86rem;
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 7px 10px; font-size: 0.84rem;
+    }
+    .demo-stats {
+      background: var(--bg-elevated); padding: 5px 14px; font-size: 0.8rem; color: var(--muted);
+      border-bottom: 1px solid var(--border);
     }
 
+    .demo-body { display: grid; grid-template-columns: 1fr 290px; }
+    @media (max-width: 900px) { .demo-body { grid-template-columns: 1fr; } }
     .demo-table-wrap { overflow-x: auto; }
-    table.demo-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    table.demo-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
     table.demo-table th, table.demo-table td {
-      padding: 9px 12px; text-align: left; border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      padding: 9px 11px; text-align: left; border-bottom: 1px solid var(--border);
     }
-    table.demo-table th { color: var(--muted); font-weight: 600; font-size: 0.81rem; background: #141a28; }
-    table.demo-table tr:hover td { background: rgba(56, 189, 248, 0.07); }
+    table.demo-table th { color: var(--muted); font-weight: 700; font-size: 0.79rem; background: var(--bg-elevated); }
+    table.demo-table tr { cursor: pointer; }
+    table.demo-table tr:hover td { background: rgba(56, 189, 248, 0.08); }
     table.demo-table td.num, table.demo-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .pill-src {
-      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
-      background: rgba(148, 163, 184, 0.14); color: #e2e8f0;
+
+    .demo-inspector {
+      border-left: 1px solid var(--border); background: var(--bg-elevated); padding: 14px; font-size: 0.84rem;
     }
-    .pill-flatpak { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
-    .pill-snap { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
-    .pill-apt { background: rgba(34, 197, 94, 0.16); color: #86efac; }
-    .pill-appimage { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
-    .pill-leftover { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
-    .tag-sys { font-size: 0.75rem; color: var(--amber); margin-left: 6px; font-weight: 700; }
-    .tag-sub { font-size: 0.78rem; color: var(--muted); margin-left: 4px; }
+    .insp-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px;
+    }
+
+    .pill-src {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+    }
+    .pill-flatpak { background: rgba(2, 132, 199, 0.16); color: #0284c7; }
+    html[data-theme="dark"] .pill-flatpak { color: #7dd3fc; }
+    .pill-snap { background: rgba(147, 51, 234, 0.16); color: #9333ea; }
+    html[data-theme="dark"] .pill-snap { color: #d8b4fe; }
+    .pill-apt { background: rgba(22, 163, 74, 0.16); color: #15803d; }
+    html[data-theme="dark"] .pill-apt { color: #86efac; }
+    .pill-appimage { background: rgba(217, 119, 6, 0.16); color: #b45309; }
+    html[data-theme="dark"] .pill-appimage { color: #fcd34d; }
+    .pill-leftover { background: rgba(225, 29, 72, 0.16); color: #be123c; }
+    html[data-theme="dark"] .pill-leftover { color: #fda4af; }
+
+    .tag-sys { font-size: 0.74rem; color: #d97706; margin-left: 5px; font-weight: 700; }
+    .tag-sub { font-size: 0.76rem; color: var(--muted); margin-left: 4px; }
 
     .demo-footer {
-      background: #1a2132; padding: 10px 14px;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      border-top: 1px solid var(--border); font-size: 0.86rem;
+      background: var(--bg-elevated); padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      border-top: 1px solid var(--border); font-size: 0.85rem;
     }
 
-    /* Modal inside demo */
+    /* Feature Grid */
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px;
+    }
+    .card h3 { font-size: 0.99rem; margin-bottom: 6px; color: var(--text); }
+    .card .cat { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--blue); margin-bottom: 4px; }
+    .card p { color: var(--muted); font-size: 0.89rem; }
+
+    /* Modal */
     .modal-backdrop {
       display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.76);
       z-index: 60; align-items: center; justify-content: center; padding: 20px;
     }
     .modal-backdrop.open { display: flex; }
     .modal {
-      width: 100%; max-width: 640px; background: #141c2c; border: 1px solid rgba(148, 163, 184, 0.28);
-      border-radius: 14px; padding: 22px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+      width: 100%; max-width: 640px; background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 22px; box-shadow: var(--shadow);
       max-height: 88vh; overflow-y: auto;
     }
-    .modal h3 { font-size: 1.15rem; margin-bottom: 6px; }
+    .modal h3 { font-size: 1.14rem; margin-bottom: 6px; }
     .modal .sub { color: var(--muted); font-size: 0.88rem; margin-bottom: 14px; }
     .modal-list {
-      background: #0b101b; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
-      margin-bottom: 14px; max-height: 260px; overflow-y: auto; font-size: 0.86rem;
+      background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      margin-bottom: 14px; max-height: 250px; overflow-y: auto; font-size: 0.86rem;
     }
     .modal-list label { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; cursor: pointer; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
     .warn-banner {
-      background: rgba(244, 63, 94, 0.13); border: 1px solid rgba(244, 63, 94, 0.4);
-      color: #fda4af; border-radius: 8px; padding: 9px 12px; font-size: 0.85rem; margin-bottom: 12px;
-    }
-
-    /* Cards & Tables */
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-    .card {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 20px;
-    }
-    .card h3 { font-size: 1.05rem; margin-bottom: 8px; color: var(--text); }
-    .card p { color: var(--muted); font-size: 0.92rem; }
-
-    .table-card {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
-      overflow-x: auto;
-    }
-    table.ref-table { width: 100%; border-collapse: collapse; font-size: 0.91rem; }
-    table.ref-table th, table.ref-table td {
-      padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border);
-    }
-    table.ref-table th { background: #151e30; color: #cbd5e1; font-weight: 700; }
-    table.ref-table tr:last-child td { border-bottom: 0; }
-
-    pre.arch-box {
-      background: #060911; border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 18px; overflow-x: auto; font-size: 0.85rem; color: #cbd5e1; line-height: 1.55;
+      background: rgba(225, 29, 72, 0.13); border: 1px solid rgba(225, 29, 72, 0.4);
+      color: #e11d48; border-radius: 8px; padding: 9px 12px; font-size: 0.84rem; margin-bottom: 12px; font-weight: 600;
     }
 
     footer {
-      border-top: 1px solid var(--border); padding: 34px 0 48px; text-align: center;
+      border-top: 1px solid var(--border); padding: 32px 0 46px; text-align: center;
       color: var(--muted); font-size: 0.9rem;
     }
   </style>
@@ -233,38 +261,49 @@
         <span>Linux App &amp; Data Deleter</span>
       </div>
       <nav class="nav-links">
-        <a href="#simulator">Interactive Demo</a>
-        <a href="#engines">5 Engines</a>
-        <a href="#safety">Safety</a>
-        <a href="#cli">CLI &amp; Shortcuts</a>
+        <a href="#install">Install</a>
+        <a href="#simulator">Simulator</a>
+        <a href="#features">All 24 Features</a>
         <a href="https://github.com/Ahmedbakr78/linux-app-deleter">GitHub</a>
         <a href="https://github.com/Ahmedbakr78/linux-app-deleter/releases">Releases</a>
+        <div class="theme-switch" role="group" aria-label="Theme Switcher">
+          <button id="btn-light" onclick="setSiteTheme('light')">Light</button>
+          <button id="btn-dark" class="active" onclick="setSiteTheme('dark')">Dark</button>
+        </div>
       </nav>
     </div>
   </header>
 
   <main class="container">
     <section class="hero">
-      <div class="pill">Single-File .sh &bull; GTK 3 + Zenity 4 &bull; Wayland &amp; X11 &bull; MIT Licensed</div>
-      <h1>Uninstall Linux Apps <span class="gradient-text">With All Their Data</span> Safely</h1>
+      <div class="pill">v2.0.0 &bull; Light &amp; Dark Themes &bull; Parallel 4x Scanner &bull; Native .deb + Single .sh</div>
+      <h1>Uninstall Linux Apps <span class="gradient-text">With All Data &amp; Caches</span></h1>
       <p class="lead">
-        A zero-dependency Bash + Python GTK 3 GUI uninstaller for Flatpak, Snap, APT, and AppImage applications — discovering hidden configs, caches, launchers, and orphaned leftovers, then always asking your explicit confirmation before deleting.
+        A blazing-fast GTK 3 and Zenity desktop uninstaller for Flatpak, Snap, APT, and AppImage applications. Features Light and Dark themes, a dedicated Cache Sweeper, Details Inspector, 24 built-in features, and mandatory confirmation.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/Ahmedbakr78/linux-app-deleter/releases/latest">Download v1.0.0</a>
-        <a class="btn btn-secondary" href="https://github.com/Ahmedbakr78/linux-app-deleter">View Repository</a>
+        <a class="btn btn-primary" href="https://github.com/Ahmedbakr78/linux-app-deleter/releases/latest">Download .deb / v2.0.0</a>
         <a class="btn btn-secondary" href="#simulator">Try Interactive Simulator</a>
+        <a class="btn btn-secondary" href="#features">Explore 24 Features</a>
       </div>
-      <div class="install-box">
-        <code id="clone-cmd">git clone https://github.com/Ahmedbakr78/linux-app-deleter.git &amp;&amp; cd linux-app-deleter &amp;&amp; ./delete-app.sh --dry-run</code>
-        <button class="copy-btn" onclick="copyInstall()">Copy</button>
+
+      <div id="install" class="install-tabs">
+        <div class="install-tab-bar">
+          <button class="btn btn-secondary btn-sm" onclick="setInstallTab('deb')">Native .deb Package (Best)</button>
+          <button class="btn btn-secondary btn-sm" onclick="setInstallTab('curl')">One-Line User Install</button>
+          <button class="btn btn-secondary btn-sm" onclick="setInstallTab('sh')">Run .sh Directly</button>
+        </div>
+        <div class="install-box">
+          <code id="install-cmd">curl -LO https://github.com/Ahmedbakr78/linux-app-deleter/releases/download/v2.0.0/linux-app-deleter_2.0.0_all.deb &amp;&amp; sudo apt install ./linux-app-deleter_2.0.0_all.deb</code>
+          <button class="copy-btn" onclick="copyCmd()">Copy</button>
+        </div>
       </div>
     </section>
 
     <section id="simulator">
-      <h2 class="section-title">Interactive Multi-Selector &amp; Confirmation Simulator</h2>
+      <h2 class="section-title">Interactive Simulator (Light &amp; Dark + 4 Modes + Inspector)</h2>
       <p class="section-sub">
-        Try switching modes (<strong>Apps</strong> / <strong>All APT</strong> / <strong>Leftover Data</strong>), filtering by source, checking multiple apps, and inspecting the confirmation dialog.
+        Switch between <strong>Apps</strong>, <strong>All APT</strong>, <strong>Caches</strong>, and <strong>Leftovers</strong>, toggle Light/Dark mode in the navbar, inspect paths, and test multi-select confirmation.
       </p>
 
       <div class="demo-window">
@@ -272,17 +311,18 @@
           <div class="seg" role="tablist">
             <button id="tab-apps" class="active" onclick="setMode('apps')">Apps</button>
             <button id="tab-apt" onclick="setMode('all_apt')">All APT</button>
-            <button id="tab-left" onclick="setMode('leftover')">Leftover Data</button>
+            <button id="tab-caches" onclick="setMode('caches')">Caches</button>
+            <button id="tab-left" onclick="setMode('leftover')">Leftovers</button>
           </div>
           <div class="win-title">
             <strong>App &amp; Data Deleter</strong>
-            <span id="demo-subtitle">0 desktop apps</span>
+            <span id="demo-subtitle">0 items</span>
           </div>
-          <span class="badge-dry">DRY RUN DEMO</span>
+          <span class="badge-dry">DRY RUN</span>
         </div>
 
         <div class="demo-toolbar">
-          <input id="demo-search" type="text" placeholder="Search app name, package ID, or data path..." oninput="renderTable()">
+          <input id="demo-search" type="text" placeholder="Search app name, package ID, or path..." oninput="renderTable()">
           <select id="demo-src" onchange="renderTable()">
             <option value="all">All Sources</option>
             <option value="flatpak">Flatpak</option>
@@ -290,120 +330,59 @@
             <option value="apt">APT (.deb)</option>
             <option value="appimage">AppImage / Local</option>
           </select>
+          <select id="demo-sort" onchange="renderTable()">
+            <option value="name">Sort: Name (A-Z)</option>
+            <option value="data">Sort: Largest Data</option>
+            <option value="app">Sort: Largest App</option>
+          </select>
           <button class="btn btn-secondary btn-sm" onclick="selectAllVisible()">Select All</button>
           <button class="btn btn-secondary btn-sm" onclick="clearAllChecked()">Clear</button>
         </div>
 
-        <div class="demo-table-wrap">
-          <table class="demo-table">
-            <thead>
-              <tr>
-                <th style="width:42px; text-align:center;">✓</th>
-                <th>Application</th>
-                <th>Source</th>
-                <th class="num">App Size</th>
-                <th class="num">Data Size</th>
-                <th>Detected Data Paths</th>
-              </tr>
-            </thead>
-            <tbody id="demo-tbody"></tbody>
-          </table>
+        <div class="demo-stats" id="demo-stats">Visible: 0 items</div>
+
+        <div class="demo-body">
+          <div class="demo-table-wrap">
+            <table class="demo-table">
+              <thead>
+                <tr>
+                  <th style="width:52px; text-align:center;">Select</th>
+                  <th>Application</th>
+                  <th>Source</th>
+                  <th class="num">App Size</th>
+                  <th class="num" id="col-data-hdr">Data Size</th>
+                </tr>
+              </thead>
+              <tbody id="demo-tbody"></tbody>
+            </table>
+          </div>
+          <aside class="demo-inspector" id="demo-inspector"></aside>
         </div>
 
         <div class="demo-footer">
-          <span id="demo-status" style="color: var(--muted);">Check one or more apps to delete with their data</span>
+          <span id="demo-status" style="color: var(--muted);">Check multiple apps to delete or sweep caches</span>
           <div style="display:flex; gap:8px;">
-            <button id="demo-del-btn" class="btn btn-danger btn-sm" disabled onclick="openConfirmModal()">Delete App + Data...</button>
+            <button id="demo-cache-btn" class="btn btn-secondary btn-sm" disabled onclick="openConfirmModal(true)">Sweep Cache...</button>
+            <button id="demo-del-btn" class="btn btn-danger btn-sm" disabled onclick="openConfirmModal(false)">Delete App + Data...</button>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="engines">
-      <h2 class="section-title">5 Unified Discovery &amp; Cleanup Engines</h2>
-      <p class="section-sub">Scans every major Linux software format and cleans leftovers safely.</p>
-      <div class="grid">
-        <div class="card">
-          <h3>Flatpak (System &amp; User)</h3>
-          <p>Detects system and user Flatpaks, maps <code>~/.var/app/&lt;id&gt;</code>, and checks external host configs safely (left unchecked if a native variant exists).</p>
-        </div>
-        <div class="card">
-          <h3>Snap + Purge</h3>
-          <p>Separates desktop Snaps from runtime bases (<code>core*</code>, <code>gnome-*</code>, <code>mesa-*</code>), calculates snap disk size, and runs <code>snap remove --purge</code> or Trash.</p>
-        </div>
-        <div class="card">
-          <h3>APT (.deb) + Autoremove</h3>
-          <p>Maps <code>/usr/share/applications/*.desktop</code> via batched <code>dpkg -S</code> and <code>dpkg-query</code>, purges <code>/etc</code> configs, and cleans user config/cache &amp; KDE <code>*rc</code> files.</p>
-        </div>
-        <div class="card">
-          <h3>AppImage &amp; Local Bundles</h3>
-          <p>Finds <code>*.AppImage</code> files, dedicated <code>~/Applications/&lt;App&gt;</code> bundles, <code>.desktop</code> launchers, sidecar icons, and reverse-DNS configs like <code>net.imput.helium</code>.</p>
-        </div>
-        <div class="card">
-          <h3>Leftover Data Scanner</h3>
-          <p>Catches orphaned <code>~/.var/app/*</code>, leftover <code>~/snap/*</code>, and broken local <code>.desktop</code> shortcuts left behind by previously removed apps.</p>
-        </div>
-        <div class="card">
-          <h3>Checkbox Multi-Selector</h3>
-          <p>Toggle multiple apps across sources with <code>✓</code> checkboxes, search + <strong>Select All</strong> (<code>Ctrl+A</code>), <code>Space</code>, and <strong>Clear</strong> — also supported in <code>--zenity</code>.</p>
-        </div>
+    <section id="features">
+      <h2 class="section-title">All 24 Built-In Features (100% Free)</h2>
+      <p class="section-sub">Filter the complete capability list built directly into <code>delete-app.sh</code> and the <code>.deb</code> package.</p>
+      <div style="margin-bottom:16px;">
+        <input id="feat-search" type="text" placeholder="Filter 24 features (e.g. cache, theme, parallel, trash, .deb)..." oninput="renderFeatures()" style="width:100%; max-width:460px; padding:9px 14px; border-radius:9px; border:1px solid var(--border); background:var(--bg-card); color:var(--text);">
       </div>
-    </section>
-
-    <section id="safety">
-      <h2 class="section-title">Safety &amp; Privilege Isolation Architecture</h2>
-      <p class="section-sub">Engineered to prevent accidental deletion of personal directories or OS packages.</p>
-      <pre class="arch-box">Confirmed Plan
-  ├── System Packages (Flatpak / Snap / APT)
-  │     ├── Strict regex validation: VALID_FLATPAK_ID_RE, VALID_SNAP_NAME_RE, VALID_APT_NAME_RE
-  │     └── Single batched pkexec /bin/bash script (root NEVER receives $HOME paths)
-  │
-  └── User Data, Config, Cache &amp; AppImages (Runs strictly under current UID)
-        ├── is_safe_user_delete_path() verifies realpath inside $HOME &amp; blocks PROTECTED_REL_PATHS
-        ├── Symlink guard: os.path.islink() unlinks only the symlink without recursing
-        ├── GENERIC_WM_CLASSES blocks PWAs from matching ~/.config/chromium
-        └── Optional Recoverable Trash (gio trash) or Permanent Delete</pre>
-    </section>
-
-    <section id="cli">
-      <h2 class="section-title">CLI Flags &amp; Keyboard Shortcuts</h2>
-      <div class="grid">
-        <div class="table-card">
-          <table class="ref-table">
-            <thead>
-              <tr><th>CLI Flag</th><th>Behavior</th></tr>
-            </thead>
-            <tbody>
-              <tr><td><code>./delete-app.sh</code></td><td>GTK 3 GUI in default <strong>Apps</strong> view (Zenity fallback if no PyGObject)</td></tr>
-              <tr><td><code>--all</code></td><td>Start in <strong>All APT</strong> mode (manual CLI &amp; system packages)</td></tr>
-              <tr><td><code>--zenity</code></td><td>Use lightweight <code>zenity --list --checklist</code> dialogs</td></tr>
-              <tr><td><code>--dry-run</code></td><td>Simulate deletion and log every command &amp; path safely</td></tr>
-              <tr><td><code>-h, --help</code></td><td>Print CLI usage summary and exit</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="table-card">
-          <table class="ref-table">
-            <thead>
-              <tr><th>Shortcut</th><th>Action</th></tr>
-            </thead>
-            <tbody>
-              <tr><td><code>Ctrl+F</code></td><td>Focus live search bar</td></tr>
-              <tr><td><code>Ctrl+A</code></td><td>Select all visible non-system apps</td></tr>
-              <tr><td><code>Space</code></td><td>Toggle checkboxes on highlighted row(s)</td></tr>
-              <tr><td><code>Delete</code></td><td>Open confirmation dialog for checked/highlighted apps</td></tr>
-              <tr><td><code>F5</code> / <code>Ctrl+R</code></td><td>Rescan apps, data paths, and disk usage</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <div class="grid" id="features-grid"></div>
     </section>
   </main>
 
   <div id="confirm-modal" class="modal-backdrop">
     <div class="modal">
       <h3 id="modal-q">Do you want to delete this app and its data?</h3>
-      <p class="sub">[DRY RUN SIMULATION] Toggle individual apps and data folders below.</p>
+      <p class="sub">[DRY RUN SIMULATION] Toggle individual items below.</p>
       <div id="modal-warn" class="warn-banner" style="display:none;"></div>
       <div id="modal-body" class="modal-list"></div>
       <label style="display:flex; gap:8px; align-items:center; font-size:0.88rem; margin-bottom:8px; cursor:pointer;">
@@ -430,21 +409,72 @@
   </footer>
 
   <script>
+    const INSTALL_CMDS = {
+      deb: "curl -LO https://github.com/Ahmedbakr78/linux-app-deleter/releases/download/v2.0.0/linux-app-deleter_2.0.0_all.deb && sudo apt install ./linux-app-deleter_2.0.0_all.deb",
+      curl: "curl -fsSL https://raw.githubusercontent.com/Ahmedbakr78/linux-app-deleter/main/install.sh | bash",
+      sh: "git clone https://github.com/Ahmedbakr78/linux-app-deleter.git && cd linux-app-deleter && ./delete-app.sh --dry-run"
+    };
+
     const APPS = [
-      { key: "fp:opencode", name: "OpenCode", id: "ai.opencode.opencode", src: "flatpak", srcLabel: "Flatpak (system)", mode: "apps", sys: false, appMB: 865, dataMB: 9480, paths: ["~/.var/app/ai.opencode.opencode", "~/.config/opencode"] },
-      { key: "fp:vivaldi", name: "Vivaldi", id: "com.vivaldi.Vivaldi", src: "flatpak", srcLabel: "Flatpak (system)", mode: "apps", sys: false, appMB: 412, dataMB: 680, paths: ["~/.var/app/com.vivaldi.Vivaldi", "~/.config/vivaldi"] },
-      { key: "snap:firefox", name: "Firefox", id: "firefox", src: "snap", srcLabel: "Snap", mode: "apps", sys: false, appMB: 285, dataMB: 540, paths: ["~/snap/firefox", "~/.mozilla"] },
-      { key: "apt:akregator", name: "Akregator", id: "akregator", src: "apt", srcLabel: "APT", mode: "apps", sys: false, appMB: 14, dataMB: 18, paths: ["~/.config/akregatorrc", "~/.local/share/akregator"] },
-      { key: "apt:brasero", name: "Brasero", id: "brasero", src: "apt", srcLabel: "APT", mode: "apps", sys: false, appMB: 9, dataMB: 4, paths: ["~/.config/brasero"] },
-      { key: "app:stacer", name: "Stacer", id: "~/AppImages/stacer.appimage", src: "appimage", srcLabel: "AppImage", mode: "apps", sys: false, appMB: 30, dataMB: 6, paths: ["~/.config/stacer", "~/.local/share/applications/stacer.desktop"] },
-      { key: "app:helium", name: "Helium Browser", id: "~/.local/bin/helium.AppImage", src: "appimage", srcLabel: "AppImage", mode: "apps", sys: false, appMB: 138, dataMB: 92, paths: ["~/.config/net.imput.helium"] },
-      { key: "apt:systemd", name: "systemd", id: "systemd", src: "apt", srcLabel: "APT (CLI/pkg)", mode: "all_apt", sys: true, appMB: 18, dataMB: 0, paths: ["/etc (apt purge)"] },
-      { key: "apt:curl", name: "curl", id: "curl", src: "apt", srcLabel: "APT (CLI/pkg)", mode: "all_apt", sys: false, appMB: 1, dataMB: 1, paths: ["~/.curlrc"] },
-      { key: "left:warp", name: "org.x.Warpinator (Leftover Data)", id: "org.x.Warpinator", src: "leftover", srcLabel: "Leftover Flatpak Data", mode: "leftover", sys: false, appMB: 0, dataMB: 44, paths: ["~/.var/app/org.x.Warpinator"] }
+      { key: "fp:opencode", name: "OpenCode", id: "ai.opencode.opencode", src: "flatpak", srcLabel: "Flatpak (system)", mode: "apps", sys: false, appMB: 865, dataMB: 9480, cacheMB: 1240, paths: ["~/.var/app/ai.opencode.opencode", "~/.config/opencode"], caches: ["~/.var/app/ai.opencode.opencode/cache"] },
+      { key: "fp:vivaldi", name: "Vivaldi", id: "com.vivaldi.Vivaldi", src: "flatpak", srcLabel: "Flatpak (system)", mode: "apps", sys: false, appMB: 412, dataMB: 680, cacheMB: 310, paths: ["~/.var/app/com.vivaldi.Vivaldi", "~/.config/vivaldi"], caches: ["~/.var/app/com.vivaldi.Vivaldi/cache", "~/.cache/vivaldi"] },
+      { key: "snap:firefox", name: "Firefox", id: "firefox", src: "snap", srcLabel: "Snap", mode: "apps", sys: false, appMB: 285, dataMB: 540, cacheMB: 215, paths: ["~/snap/firefox", "~/.mozilla"], caches: ["~/snap/firefox/common/.cache", "~/.cache/mozilla"] },
+      { key: "apt:akregator", name: "Akregator", id: "akregator", src: "apt", srcLabel: "APT", mode: "apps", sys: false, appMB: 14, dataMB: 18, cacheMB: 6, paths: ["~/.config/akregatorrc", "~/.local/share/akregator"], caches: ["~/.cache/akregator"] },
+      { key: "app:helium", name: "Helium Browser", id: "~/.local/bin/helium.AppImage", src: "appimage", srcLabel: "AppImage", mode: "apps", sys: false, appMB: 138, dataMB: 92, cacheMB: 48, paths: ["~/.config/net.imput.helium"], caches: ["~/.cache/helium"] },
+      { key: "app:stacer", name: "Stacer", id: "~/AppImages/stacer.appimage", src: "appimage", srcLabel: "AppImage", mode: "apps", sys: false, appMB: 30, dataMB: 6, cacheMB: 0, paths: ["~/.config/stacer", "~/.local/share/applications/stacer.desktop"], caches: [] },
+      { key: "apt:systemd", name: "systemd", id: "systemd", src: "apt", srcLabel: "APT (CLI/pkg)", mode: "all_apt", sys: true, appMB: 18, dataMB: 0, cacheMB: 0, paths: ["/etc (apt purge)"], caches: [] },
+      { key: "apt:curl", name: "curl", id: "curl", src: "apt", srcLabel: "APT (CLI/pkg)", mode: "all_apt", sys: false, appMB: 1, dataMB: 1, cacheMB: 0, paths: ["~/.curlrc"], caches: [] },
+      { key: "left:warp", name: "org.x.Warpinator (Leftover Data)", id: "org.x.Warpinator", src: "leftover", srcLabel: "Leftover Flatpak Data", mode: "leftover", sys: false, appMB: 0, dataMB: 44, cacheMB: 0, paths: ["~/.var/app/org.x.Warpinator"], caches: [] }
+    ];
+
+    const FEATURES = [
+      ["Discovery", "Flatpak System & User Engine", "Lists system and user Flatpaks with ~/.var/app sandboxes and external config checks."],
+      ["Discovery", "Snap Engine + Base Filter", "Separates desktop Snaps from base runtimes (core*, gnome-*, mesa-*) with exact disk sizes."],
+      ["Discovery", "APT Desktop & Manual Packages", "Batched dpkg -S + dpkg-query across desktop apps and manual CLI packages."],
+      ["Discovery", "AppImage & Portable Bundles", "Finds ~/AppImages, ~/Applications bundles, .desktop launchers, and Gear Lever icons."],
+      ["Discovery", "Leftover / Orphan Data Scanner", "Detects uninstalled ~/.var/app/*, ~/snap/*, and broken local .desktop launchers."],
+      ["Cleaners", "Cache Sweeper Mode", "Wipes only app cache folders while keeping every application and setting intact."],
+      ["Cleaners", "Unused Flatpak Runtimes", "Runs flatpak uninstall --unused preview and removes orphaned runtimes after confirmation."],
+      ["Cleaners", "APT Autoremove & Cache Clean", "Purges unused APT dependencies and clears /var/cache/apt/archives via pkexec."],
+      ["Selection", "Checkbox Multi-Selector", "Check multiple apps with Select All (Ctrl+A), Space toggle, and Clear controls."],
+      ["Selection", "App-Only vs Data-Only Control", "Toggle per-app and per-path checkboxes independently inside ConfirmDeleteDialog."],
+      ["Selection", "Hide System Packages Filter", "Filter out [system] core OS entries cleanly in any view."],
+      ["Safety", "Mandatory Confirmation Modal", "Always asks 'Do you want to delete ...?' with Cancel focused by default."],
+      ["Safety", "Recoverable Trash Mode (gio)", "Move user data folders and AppImages to Trash instead of permanent deletion."],
+      ["Safety", "Live Dry-Run Toggle", "Switch Dry-Run mode on/off directly in the HeaderBar to test safely."],
+      ["Safety", "Protected Home Path Guard", "Blocks ~, ~/.config, ~/.local/share, ~/Documents, ~/.ssh, and symlink roots."],
+      ["Safety", "Running App Process Guard", "Detects live /proc processes and offers clean SIGTERM stop before uninstall."],
+      ["Speed", "Parallel Multi-Engine Scan", "Scans Flatpak, Snap, APT, AppImage, and Home folders in 5 parallel threads."],
+      ["Speed", "4-Worker Async Disk Sizer", "Calculates multi-GB sandboxes asynchronously without freezing the GTK UI."],
+      ["UI & Workflow", "White (Light) & Dark Themes", "Instant Light and Dark theme toggle persisted in settings.json."],
+      ["UI & Workflow", "Collapsible Details Inspector", "Inspect footprint breakdown, running status, and open or wipe individual folders."],
+      ["UI & Workflow", "Quick Sort Presets", "Sort by Name (A-Z), Largest Data, Largest App, Checked First, or Source."],
+      ["UI & Workflow", "Audit Report Export", "Export complete app & user-data inventory to JSON, CSV, or Markdown."],
+      ["UI & Workflow", "Reverse-DNS & KDE *rc Matching", "Matches ~/.config/net.imput.* & *rc files while guarding generic WMClass PWAs."],
+      ["UI & Workflow", "Native .deb + Zenity Fallback", "Installable via .deb package, curl install.sh, or standalone --zenity mode."]
     ];
 
     let currentMode = "apps";
+    let focusedKey = APPS[0].key;
     const checked = new Set();
+
+    function setSiteTheme(mode) {
+      document.documentElement.setAttribute("data-theme", mode);
+      localStorage.setItem("app_deleter_site_theme", mode);
+      document.getElementById("btn-light").classList.toggle("active", mode === "light");
+      document.getElementById("btn-dark").classList.toggle("active", mode === "dark");
+    }
+
+    function setInstallTab(k) {
+      document.getElementById("install-cmd").textContent = INSTALL_CMDS[k];
+    }
+
+    function copyCmd() {
+      navigator.clipboard.writeText(document.getElementById("install-cmd").textContent);
+      const btn = document.querySelector(".copy-btn");
+      btn.textContent = "Copied";
+      setTimeout(() => btn.textContent = "Copy", 1400);
+    }
 
     function fmtMB(mb) {
       if (mb <= 0) return "-";
@@ -455,28 +485,46 @@
       currentMode = m;
       document.getElementById("tab-apps").classList.toggle("active", m === "apps");
       document.getElementById("tab-apt").classList.toggle("active", m === "all_apt");
+      document.getElementById("tab-caches").classList.toggle("active", m === "caches");
       document.getElementById("tab-left").classList.toggle("active", m === "leftover");
       document.getElementById("demo-src").disabled = (m === "leftover");
+      document.getElementById("col-data-hdr").textContent = (m === "caches") ? "Cache Size" : "Data Size";
+      if (m === "caches") document.getElementById("demo-sort").value = "data";
       renderTable();
     }
 
     function getVisible() {
       const q = document.getElementById("demo-search").value.trim().toLowerCase();
       const src = document.getElementById("demo-src").value;
-      return APPS.filter(a => {
-        if (currentMode === "apps" && (a.mode !== "apps")) return false;
+      const sortBy = document.getElementById("demo-sort").value;
+      let list = APPS.filter(a => {
+        if (currentMode === "apps" && a.mode !== "apps") return false;
         if (currentMode === "all_apt" && a.src !== "apt") return false;
+        if (currentMode === "caches" && a.caches.length === 0) return false;
         if (currentMode === "leftover" && a.mode !== "leftover") return false;
-        if (currentMode === "apps" && src !== "all" && a.src !== src) return false;
+        if ((currentMode === "apps" || currentMode === "caches") && src !== "all" && a.src !== src) return false;
         if (!q) return true;
         return (a.name + " " + a.id + " " + a.paths.join(" ")).toLowerCase().includes(q);
       });
+      list.sort((x, y) => {
+        if (sortBy === "data") return (currentMode === "caches" ? y.cacheMB - x.cacheMB : y.dataMB - x.dataMB);
+        if (sortBy === "app") return y.appMB - x.appMB;
+        return x.name.localeCompare(y.name);
+      });
+      return list;
     }
 
-    function toggleKey(k) {
+    function toggleKey(k, ev) {
+      if (ev) ev.stopPropagation();
       if (checked.has(k)) checked.delete(k);
       else checked.add(k);
+      focusedKey = k;
       renderTable();
+    }
+
+    function focusRow(k) {
+      focusedKey = k;
+      renderInspector();
     }
 
     function selectAllVisible() {
@@ -489,6 +537,25 @@
       renderTable();
     }
 
+    function renderInspector() {
+      const app = APPS.find(a => a.key === focusedKey) || APPS[0];
+      const insp = document.getElementById("demo-inspector");
+      insp.innerHTML = `
+        <strong>Inspector</strong>
+        <div class="insp-card">
+          <div style="font-weight:700; font-size:0.95rem;">${app.name}</div>
+          <div style="color:var(--muted); font-size:0.78rem; margin-bottom:8px;">${app.srcLabel} &bull; ${app.id}</div>
+          <div>App Size: <strong>${fmtMB(app.appMB)}</strong></div>
+          <div>User Data: <strong>${fmtMB(app.dataMB)}</strong></div>
+          <div>Cache: <strong>${fmtMB(app.cacheMB)}</strong></div>
+        </div>
+        <div class="insp-card">
+          <div style="font-weight:700; margin-bottom:4px;">Detected Paths</div>
+          ${app.paths.map(p => `<div style="font-size:0.78rem; color:var(--muted); word-break:break-all;">- <code>${p}</code></div>`).join("")}
+        </div>
+      `;
+    }
+
     function renderTable() {
       const rows = getVisible();
       const tbody = document.getElementById("demo-tbody");
@@ -496,54 +563,66 @@
         const isChk = checked.has(a.key);
         const pillCls = "pill-src pill-" + a.src;
         const sysBadge = a.sys ? '<span class="tag-sys">[system]</span>' : "";
-        return `<tr>
-          <td style="text-align:center;"><input type="checkbox" ${isChk ? "checked" : ""} onchange="toggleKey('${a.key}')"></td>
+        const valMB = currentMode === "caches" ? a.cacheMB : a.dataMB;
+        return `<tr onclick="focusRow('${a.key}')">
+          <td style="text-align:center;"><input type="checkbox" ${isChk ? "checked" : ""} onclick="toggleKey('${a.key}', event)"></td>
           <td><strong>${a.name}</strong>${sysBadge}<span class="tag-sub">(${a.id})</span></td>
           <td><span class="${pillCls}">${a.srcLabel}</span></td>
           <td class="num">${fmtMB(a.appMB)}</td>
-          <td class="num">${fmtMB(a.dataMB)}</td>
-          <td style="color:var(--muted);">${a.paths.join(", ")}</td>
+          <td class="num">${fmtMB(valMB)}</td>
         </tr>`;
       }).join("");
 
-      const noun = currentMode === "apps" ? "desktop apps" : (currentMode === "all_apt" ? "APT packages" : "leftover items");
+      const noun = currentMode === "apps" ? "desktop apps" : (currentMode === "all_apt" ? "APT packages" : (currentMode === "caches" ? "apps with cache" : "leftover items"));
       document.getElementById("demo-subtitle").textContent =
         checked.size ? `${rows.length} ${noun} · ${checked.size} checked` : `${rows.length} ${noun}`;
 
-      const delBtn = document.getElementById("demo-del-btn");
-      delBtn.disabled = checked.size === 0;
-      delBtn.textContent = checked.size ? `Delete Selected (${checked.size})...` : "Delete App + Data...";
+      const appFoot = rows.reduce((s, a) => s + a.appMB, 0);
+      const dataFoot = rows.reduce((s, a) => s + (currentMode === "caches" ? a.cacheMB : a.dataMB), 0);
+      document.getElementById("demo-stats").textContent =
+        `Visible: ${rows.length} items  |  Apps Footprint: ${fmtMB(appFoot)}  |  ${currentMode === "caches" ? "Caches" : "User Data"}: ${fmtMB(dataFoot)}`;
 
-      if (checked.size === 0) {
-        document.getElementById("demo-status").textContent = "Check one or more apps to delete with their data";
+      const delBtn = document.getElementById("demo-del-btn");
+      const cacheBtn = document.getElementById("demo-cache-btn");
+      delBtn.disabled = checked.size === 0;
+      const selApps = APPS.filter(a => checked.has(a.key));
+      cacheBtn.disabled = !selApps.some(a => a.caches.length > 0);
+      if (currentMode === "caches") {
+        delBtn.textContent = checked.size ? `Sweep Caches (${checked.size})...` : "Sweep Cache...";
       } else {
-        const selApps = APPS.filter(a => checked.has(a.key));
-        const appSum = selApps.reduce((s, a) => s + a.appMB, 0);
-        const dataSum = selApps.reduce((s, a) => s + a.dataMB, 0);
-        document.getElementById("demo-status").textContent =
-          `Checked: ${selApps.length} item(s) · Apps: ${fmtMB(appSum)} · Data: ${fmtMB(dataSum)}`;
+        delBtn.textContent = checked.size ? `Delete Selected (${checked.size})...` : "Delete App + Data...";
       }
+
+      document.getElementById("demo-status").textContent = checked.size === 0
+        ? "Check multiple apps to delete or sweep caches"
+        : `Checked: ${selApps.length} item(s) · Apps: ${fmtMB(selApps.reduce((s,a)=>s+a.appMB,0))} · Data: ${fmtMB(selApps.reduce((s,a)=>s+a.dataMB,0))}`;
+
+      renderInspector();
     }
 
-    function openConfirmModal() {
+    function openConfirmModal(forceCacheOnly) {
+      const cacheOnly = forceCacheOnly || currentMode === "caches";
       const selApps = APPS.filter(a => checked.has(a.key));
       if (!selApps.length) return;
-      document.getElementById("modal-q").textContent = selApps.length === 1
-        ? `Do you want to delete "${selApps[0].name}" and its data?`
-        : `Do you want to delete these ${selApps.length} items and their data?`;
+      document.getElementById("modal-q").textContent = cacheOnly
+        ? `Do you want to sweep caches for these ${selApps.length} app(s)? (Apps stay installed)`
+        : (selApps.length === 1 ? `Do you want to delete "${selApps[0].name}" and its data?` : `Do you want to delete these ${selApps.length} items and their data?`);
 
-      const hasSys = selApps.some(a => a.sys);
+      const hasSys = !cacheOnly && selApps.some(a => a.sys);
       const warnEl = document.getElementById("modal-warn");
       warnEl.style.display = hasSys ? "block" : "none";
-      warnEl.textContent = "WARNING: Core OS / system package selected! Removing this could break your desktop.";
+      warnEl.textContent = "WARNING: Core OS / system package selected! Removing this could break your system.";
 
       let html = "";
       selApps.forEach(a => {
-        if (a.src !== "leftover") {
-          html += `<label><input type="checkbox" checked class="sim-chk" data-mb="${a.appMB}"> <span>Uninstall <strong>${a.name}</strong> (${a.srcLabel}) — ${fmtMB(a.appMB)}</span></label>`;
+        if (!cacheOnly && a.src !== "leftover") {
+          html += `<label><input type="checkbox" checked class="sim-chk" data-mb="${a.appMB}"> <span>Uninstall <strong>${a.name}</strong> (${a.srcLabel}) - ${fmtMB(a.appMB)}</span></label>`;
         }
-        a.paths.forEach(p => {
-          html += `<label style="margin-left:14px;"><input type="checkbox" checked class="sim-chk" data-mb="${Math.round(a.dataMB / a.paths.length)}"> <span><code>${p}</code> (${fmtMB(Math.round(a.dataMB / a.paths.length))})</span></label>`;
+        const items = cacheOnly ? a.caches : a.paths;
+        const totalM = cacheOnly ? a.cacheMB : a.dataMB;
+        items.forEach(p => {
+          const partMB = Math.round(totalM / Math.max(1, items.length));
+          html += `<label style="margin-left:14px;"><input type="checkbox" checked class="sim-chk" data-mb="${partMB}"> <span><code>${p}</code> (${fmtMB(partMB)})</span></label>`;
         });
       });
       document.getElementById("modal-body").innerHTML = html;
@@ -558,24 +637,30 @@
       document.getElementById("modal-total").textContent = `Estimated space to free: ${fmtMB(mb)}`;
     }
 
-    function closeModal() {
-      document.getElementById("confirm-modal").classList.remove("open");
-    }
+    function closeModal() { document.getElementById("confirm-modal").classList.remove("open"); }
 
     function runDrySim() {
       const trash = document.getElementById("modal-trash").checked;
       closeModal();
-      alert(`Dry-run simulation complete!\nChecked items: ${checked.size}\nMode: ${trash ? "Move user data to Trash (gio trash)" : "Permanent delete"}\nNothing on disk was modified.`);
+      alert(`Dry-run simulation complete.\nChecked items: ${checked.size}\nMode: ${trash ? "Move to Trash (gio trash)" : "Permanent delete"}\nNothing on disk was modified.`);
     }
 
-    function copyInstall() {
-      navigator.clipboard.writeText(document.getElementById("clone-cmd").textContent);
-      const btn = document.querySelector(".copy-btn");
-      btn.textContent = "Copied!";
-      setTimeout(() => btn.textContent = "Copy", 1500);
+    function renderFeatures() {
+      const q = document.getElementById("feat-search").value.trim().toLowerCase();
+      const filtered = FEATURES.filter(([c, t, d]) => !q || (c + " " + t + " " + d).toLowerCase().includes(q));
+      document.getElementById("features-grid").innerHTML = filtered.map(([c, t, d]) => `
+        <div class="card">
+          <div class="cat">${c}</div>
+          <h3>${t}</h3>
+          <p>${d}</p>
+        </div>
+      `).join("");
     }
 
+    const savedTheme = localStorage.getItem("app_deleter_site_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    setSiteTheme(savedTheme);
     renderTable();
+    renderFeatures();
   </script>
 </body>
 </html>
